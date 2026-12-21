@@ -1,0 +1,7 @@
+Name <                 Symbol -     Open Date : Type: Amount Open Price        Es       Value NetP/L%= Daily P/L:  NetPIL
+EN iShares Emerging...       OPO001XF3Z    11/17/2026 BUY             7.5         14.111         12.000
+ED Fidelity MSCI Euro...       OPOO01CIJGEN 11/16/2026 BUY            2.125         10.222         10.000
+EE iShares Developed...       OPO001XF41     11/17/2026 BUY             1.75         12.333         12.000
+EE Vanguard U.S. 500...      OPOOO006TVS    11/16/2026 BUY            0.42        51.777        50.000
+E Fidelity MSCI Pacif...       OPOD0ICOSJ 11/17/2026 BUY            0.314           8.123           8.000
+HN iShares US Index F...      OPOO01XF42 — “09/21/2026 BUY             4.25         11.999

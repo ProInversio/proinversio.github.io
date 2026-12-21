@@ -1,5 +1,5 @@
 // Valoració de les carteres amb els preus desats. El fan servir l'app i l'avís diari.
-import { replay, series, mergePrices, sortTx, at } from './core.js';
+import { replay, series, mergePrices, sortTx, at, addDays } from './core.js';
 import { db, cache } from './store.js';
 export const fund = id => db.funds[id] || { name: '?', ccy: 'EUR' };
 let P = {};
@@ -19,7 +19,7 @@ export function summary(txs, day) {
   for (const p of new Set(txs.map(t => t.p))) {
     const st = replay(txs.filter(t => t.p === p));
     S.realized += st.realized; S.invested += st.invested; S.flows.push(...st.flows); S.short ||= st.short.length > 0;
-    for (const f in st.pos) { const x = S.funds[f] ??= { n: 0, cost: 0, realized: 0 }, y = st.pos[f]; x.n += y.n; x.cost += y.cost; x.realized += y.realized; }
+    for (const f in st.pos) { const x = S.funds[f] ??= { n: 0, cost: 0, realized: 0, lots: [] }, y = st.pos[f]; x.n += y.n; x.cost += y.cost; x.realized += y.realized; x.lots.push(...y.lots); }
   }
   for (const f in S.funds) {
     const x = S.funds[f], s = prices(f), last = s.at(-1), prev = s.at(-2);
@@ -36,6 +36,18 @@ export function history(txs, day) {
   const by = [...new Set(txs.map(t => t.p))].map(p => series(txs.filter(t => t.p === p), quote, day));
   if (by.length < 2) return by[0] || [];
   const ds = [...new Set(by.flatMap(s => s.map(x => x.d)))].sort(), ix = by.map(() => -1);
-  return ds.map(d => { const o = { d, value: 0, cost: 0, gain: 0 };
-    by.forEach((s, i) => { while (ix[i] + 1 < s.length && s[ix[i] + 1].d <= d) ix[i]++; const x = s[ix[i]]; if (x) { o.value += x.value; o.cost += x.cost; o.gain += x.gain; } }); return o; });
+  return ds.map(d => { const o = { d, value: 0, cost: 0, gain: 0, flow: 0 };
+    by.forEach((s, i) => { while (ix[i] + 1 < s.length && s[ix[i] + 1].d <= d) ix[i]++; const x = s[ix[i]]; if (x) { o.value += x.value; o.cost += x.cost; o.gain += x.gain; if (x.d === d) o.flow += x.flow; } }); return o; });
+}
+
+/** Sense les dates reals de compra, l'evolució s'estima amb les participacions d'ara i l'últim any d'històric. */
+export function backdate(txs, day) {
+  const open = txs.filter(t => t.open), firsts = open.map(t => cache[t.f]?.p?.[0]?.[0]);
+  if (!open.length || firsts.some(d => !d)) return txs;
+  const from = [...firsts, addDays(day, -366)].sort().at(-1); return txs.map(t => t.open && t.d > from ? { ...t, d: from } : t);
+}
+/** Guany entre una data i avui, sense comptar les aportacions. */
+export function gained(txs, from, day) {
+  const h = history(backdate(txs, day), day); if (h.length < 2) return null;
+  const a = h.filter(p => p.d <= from).at(-1), b = h.at(-1); return { gain: b.gain - (a?.gain || 0), base: (a?.value || 0) + h.filter(p => p.d > (a?.d || '')).reduce((s, p) => s + Math.max(0, p.flow), 0) };
 }

@@ -27,7 +27,7 @@ function takeLots(st, t) {
   if (left > p.n + 1e-4) st.short.push(t.id);
   while (left > EPS && p.lots.length) {
     const l = p.lots[0], q = Math.min(l.n, left), c = l.cost * q / l.n;
-    out.push({ n: q, cost: c, d: l.d });
+    out.push({ n: q, cost: c, d: l.d, fx: l.fx });
     l.n -= q; l.cost -= c; left -= q; p.n -= q; p.cost -= c;
     if (l.n <= EPS) p.lots.shift();
   }
@@ -39,7 +39,7 @@ export function applyTx(st, t) {
   const fx = t.fx || 1, fee = t.fee || 0;
   if (t.t === 'buy') {
     const p = position(st, t.f), cost = t.n * t.px * fx + fee;
-    p.lots.push({ n: t.n, cost, d: t.d }); p.n += t.n; p.cost += cost;
+    p.lots.push({ n: t.n, cost, d: t.d, fx }); p.n += t.n; p.cost += cost;
     st.invested += cost; st.flows.push([t.d, -cost]);
   } else if (t.t === 'sell') {
     const p = position(st, t.f), lots = takeLots(st, t);
@@ -54,7 +54,7 @@ export function applyTx(st, t) {
     const q = position(st, t.to.f);
     if (out > EPS) for (const l of lots) {
       const n = t.to.n * l.n / out;
-      q.lots.push({ n, cost: l.cost, d: l.d }); q.n += n; q.cost += l.cost;
+      q.lots.push({ n, cost: l.cost, d: l.d, fx: t.to.fx }); q.n += n; q.cost += l.cost;
     }
     q.lots.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
   }
@@ -87,13 +87,13 @@ export function series(txs, quote, to) {
   const list = sortTx(txs); if (!list.length) return [];
   const st = newState(), out = []; let i = 0;
   for (let d = list[0].d; d <= to; d = addDays(d, 1)) {
-    let moved = false;
+    let moved = false; const before = st.invested;
     while (i < list.length && list[i].d <= d) { applyTx(st, list[i++]); moved = true; }
     const wd = new Date(d + 'T12:00:00Z').getUTCDay();
     if ((wd === 0 || wd === 6) && !moved && d !== to) continue;
     let value = 0, cost = 0;
     for (const f in st.pos) { const p = st.pos[f]; if (p.n > EPS) { value += p.n * quote(f, d); cost += p.cost; } }
-    out.push({ d, value, cost, gain: value - cost + st.realized });
+    out.push({ d, value, cost, gain: value - cost + st.realized, flow: st.invested - before });
   }
   return out;
 }

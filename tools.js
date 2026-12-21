@@ -1,0 +1,144 @@
+// Càlculs d'anàlisi (sense DOM): rendiment, risc, impostos, projeccions, alertes i lectura de captures.
+import { at, addDays, parseNum, replay, EPS } from './core.js';
+const dayNum = d => Date.parse(d) / 864e5;
+
+/** Índex de rendiment (base 100) descomptant aportacions i retirades. */
+export function growth(pts) {
+  let v = 100, prev = null; const out = [];
+  for (const p of pts) {
+    const f = p.flow || 0;
+    if (prev > EPS) v *= (p.value - f) / prev; else if (f > EPS && p.value > EPS) v *= p.value / f;
+    out.push([p.d, v]); prev = p.value;
+  }
+  return out;
+}
+/** {any: {m: [12], total}} a partir d'un índex. El primer mes compta des del primer dia. */
+export function byMonth(idx) {
+  const out = {}; if (idx.length < 2) return out;
+  let prev = idx[0][1], yPrev = idx[0][1];
+  idx.forEach(([d, v], i) => {
+    const next = idx[i + 1]?.[0]; if (next && next.slice(0, 7) === d.slice(0, 7)) return;
+    const y = d.slice(0, 4), o = out[y] ??= { m: Array(12).fill(null), total: 0 };
+    o.m[+d.slice(5, 7) - 1] = v / prev - 1; prev = v; o.total = v / yPrev - 1;
+    if (!next || next.slice(0, 4) !== y) yPrev = v;
+  });
+  return out;
+}
+export function drawdown(idx) {
+  let peak = null, worst = { dd: 0 }; const curve = [];
+  for (const [d, v] of idx) {
+    if (!peak || v >= peak[1]) { if (worst.dd < 0 && !worst.back && v >= worst.pv) worst.back = d; peak = [d, v]; }
+    const dd = v / peak[1] - 1; curve.push({ d, dd });
+    if (dd < worst.dd - 1e-12) worst = { dd, from: peak[0], pv: peak[1], low: d, back: null };
+  }
+  if (worst.from) { worst.fall = dayNum(worst.low) - dayNum(worst.from); worst.rec = worst.back ? dayNum(worst.back) - dayNum(worst.low) : null; }
+  return { worst, curve, now: curve.at(-1)?.dd || 0 };
+}
+/** Volatilitat anualitzada de l'últim any, o null amb menys de 60 dies. */
+export function volatility(s, today) {
+  const p = s.filter(x => x[0] >= addDays(today, -366)), r = []; for (let i = 1; i < p.length; i++) r.push(Math.log(p[i][1] / p[i - 1][1]));
+  if (r.length < 60) return null; const m = r.reduce((a, b) => a + b, 0) / r.length;
+  return Math.sqrt(r.reduce((a, b) => a + (b - m) ** 2, 0) / (r.length - 1) * 252);
+}
+export const volWord = v => v < .03 ? 'Molt tranquil' : v < .08 ? 'Tranquil' : v < .14 ? 'Moviment moderat' : v < .2 ? 'Es mou força' : 'Es mou molt';
+/** Semblança de dos fons (correlació de rendiments setmanals de l'últim any). */
+export function similarity(a, b, today) {
+  const x = [], y = []; let pa, pb;
+  for (let d = addDays(today, -371); d <= today; d = addDays(d, 7)) {
+    const qa = at(a, d), qb = at(b, d); if (!qa || !qb) { pa = pb = null; continue; }
+    if (pa) { x.push(qa[1] / pa - 1); y.push(qb[1] / pb - 1); } pa = qa[1]; pb = qb[1];
+  }
+  if (x.length < 26) return null; const mean = v => v.reduce((p, c) => p + c, 0) / v.length, mx = mean(x), my = mean(y);
+  let sxy = 0, sx = 0, sy = 0; x.forEach((v, i) => { sxy += (v - mx) * (y[i] - my); sx += (v - mx) ** 2; sy += (y[i] - my) ** 2; });
+  return sx && sy ? sxy / Math.sqrt(sx * sy) : null;
+}
+/** Sèries reescalades a 100 des de la primera data comuna. */
+export function rebase(list, from) {
+  const start = [from, ...list.map(s => s[0]?.[0] || '9999')].sort().at(-1), ds = [...new Set(list.flatMap(s => s.map(p => p[0])))].filter(d => d >= start).sort();
+  const base = list.map(s => (at(s, start) || s[0])?.[1]);
+  return ds.map(d => Object.fromEntries([['d', d], ...list.map((s, i) => ['s' + i, (at(s, d) || s[0])[1] / base[i] * 100])]));
+}
+/** Part del guany obert que ve del canvi de divisa del fons. */
+export function currencyGain(lots, px, fx) { return lots.reduce((a, l) => a + (l.fx ? l.n * px * (fx - l.fx) : 0), 0); }
+
+// Base de l'estalvi, territori comú, 2025-2026.
+export const TAX = [[6000, .19], [50000, .21], [200000, .23], [300000, .27], [Infinity, .30]];
+export const TAX_YEAR = '2026';
+export const PENSION_MAX = 1500;
+export function savingsTax(base) { let t = 0, lo = 0; for (const [hi, r] of TAX) { if (base <= lo) break; t += (Math.min(base, hi) - lo) * r; lo = hi; } return t; }
+export function taxOn(gain, already = 0) { return Math.max(0, savingsTax(Math.max(0, already + gain)) - savingsTax(Math.max(0, already))); }
+/** Ven `eur` euros d'un fons amb FIFO sobre tots els moviments no de pensions. */
+export function simulateSale(txs, f, n, px, fx, today) {
+  const st = replay([...txs, { id: '_sim', p: '_', f, d: today, t: 'sell', n, px, fx }]), s = st.sales.at(-1);
+  return s && { ...s, enough: s.n >= n - 1e-3 };
+}
+
+export const project = (v, monthly, rate, months) => { const r = (1 + rate) ** (1 / 12) - 1; return v * (1 + r) ** months + (r ? monthly * ((1 + r) ** months - 1) / r : monthly * months); };
+export function monthsTo(v, monthly, rate, goal) { for (let m = 0; m <= 720; m++) if (project(v, monthly, rate, m) >= goal) return m; return null; }
+/** Euros posats, actualitzats amb la inflació (IPC mensual [[AAAA-MM-01, índex]]). */
+export function inflate(flows, cpi) {
+  if (!cpi?.length || !flows.length) return null; const last = cpi.at(-1)[1];
+  if (flows.some(([d]) => d.slice(0, 7) < cpi[0][0].slice(0, 7))) return null;
+  return { d: cpi.at(-1)[0], value: flows.reduce((a, [d, v]) => a - v * last / at(cpi, d)[1], 0) };
+}
+
+/** Què hi hauria de més posant `eur` cada mes al ritme de l'índex de rendiment. */
+export function extraMonthly(idx, eur) {
+  let put = 0, val = 0, m = ''; const end = idx.at(-1)?.[1];
+  for (const [d, v] of idx) if (d.slice(0, 7) !== m) { m = d.slice(0, 7); put += eur; val += eur * end / v; }
+  return { put, val };
+}
+/** Suma les empreses principals de tots els fons. rows: [{value, top: [[nom, %]]}] */
+export function holdings(rows) {
+  const total = rows.reduce((a, r) => a + r.value, 0), m = new Map();
+  for (const r of rows) for (const [name, w] of r.top) {
+    const short = name.replace(/\b(class|cl|series|ser)\.? [a-c]\b.*$/i, '').replace(/[\s,.]+$/, ''), k = short.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\b(inc|corp|corporation|co|company|ltd|limited|plc|ag|sa|se|nv|the|holdings?|group|adr)\b/g, '').replace(/\s+/g, ' ').trim() || short;
+    const x = m.get(k) || { name: short, w: 0 }; x.w += r.value * w / 100 / total; m.set(k, x);
+  }
+  return [...m.values()].sort((a, b) => b.w - a.w);
+}
+
+/** Alertes de preu i màxims des de l'última revisió. */
+export function alerts(funds, cache, seen, { max = true } = {}) {
+  const out = [], next = { ...seen };
+  for (const [id, f] of Object.entries(funds)) {
+    const p = cache[id]?.p; if (!p?.length) continue; const last = p.at(-1), since = seen[id]; next[id] = last[0];
+    if (!since || last[0] <= since) continue;
+    const before = at(p, since)?.[1]; if (!before) continue; const v = last[1];
+    if (f.above > 0 && v >= f.above && before < f.above) out.push({ id, k: 'above', v, lim: f.above });
+    if (f.below > 0 && v <= f.below && before > f.below) out.push({ id, k: 'below', v, lim: f.below });
+    if (!max) continue;
+    if (v / before <= .97) out.push({ id, k: 'drop', v: v / before - 1 });
+    // Els màxims venen en ratxa: com a molt un avís cada 30 dies per fons.
+    if (p.length > 250 && !(seen['max:' + id] > addDays(last[0], -30)) && v > Math.max(...p.filter(x => x[0] <= since).map(x => x[1]))) { out.push({ id, k: 'max', v, since: p[0][0] }); next['max:' + id] = last[0]; }
+  }
+  return { out, next };
+}
+
+const lev = (a, b) => { const d = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = t; } } return d[b.length]; };
+/** Codi 0P… llegit per OCR: es corregeixen les confusions habituals i es compara amb els coneguts. */
+function fixSymbol(s, known) {
+  s = s.toUpperCase().replace(/^[O0Q]P/, '0P').replace(/^0P[O0Q]+/, m => '0P' + '0'.repeat(m.length - 2));
+  if (known.includes(s)) return s; const c = known.map(k => [lev(s, k), k]).sort((a, b) => a[0] - b[0]);
+  return c[0]?.[0] <= 2 && (c[1]?.[0] ?? 9) > c[0][0] ? c[0][1] : /^0P[0-9A-Z]{8}$/.test(s) ? s : null;
+}
+/** Files de la taula que hi ha a la captura, encara que no s'hagin pogut llegir. */
+export const shotRows = text => text.split('\n').filter(l => /\d[\/.]\d{1,2}[\/.]\d{4}\D{1,6}(BUY|SELL)\b/i.test(l) || /[O0Q]P[0-9A-Z]{6,}.*\b(BUY|SELL)\b/i.test(l)).length;
+/** Text d'una captura -> moviments. Entén la taula d'Investing i, si no, una operació solta. */
+export function readShot(text, known) {
+  const rows = [];
+  for (const line of text.split('\n')) {
+    const m = line.match(/([O0Q]P[0-9A-Z]{6,10})\S*[^\w\n]+(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})\s*[|:;]?\s*(BUY|SELL)\s+([\d.,]+)\s+([\d.,]+)/i); if (!m) continue;
+    rows.push({ sym: fixSymbol(m[1], known), t: /sell/i.test(m[5]) ? 'sell' : 'buy', a: +m[2], b: +m[3], y: m[4], n: parseNum(m[6], true), px: parseNum(m[7], true) });
+  }
+  if (rows.length) {
+    const df = rows.some(r => r.a > 12);
+    return rows.map(({ a, b, y, ...r }) => { const [mo, d] = df ? [b, a] : [a, b]; return { ...r, d: `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` }; }).filter(r => r.n > 0 && r.px > 0 && !isNaN(Date.parse(r.d)));
+  }
+  const NUM = '(\\d[\\d.,]*)', near = re => { const m = text.match(new RegExp(`(?:${re})[^\\d\\n]*(?:\\n[^\\d\\n]*)?${NUM}`, 'i')); return m ? parseNum(m[1]) : null; };
+  const d = text.match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/), isin = text.match(/\b[A-Z]{2}[0-9A-Z]{9}\d\b/)?.[0] || null;
+  let n = near('particip\\w*|t[ií]tul\\w*|unidades|shares'), px = near('valor liquidativo|valor liquidatiu|precio|preu|\\bv\\.?l\\.?\\b|nav'), tot = near('importe|import|total|efectivo');
+  if (!n && px && tot) n = +(tot / px).toFixed(4); if (!px && n && tot) px = +(tot / n).toFixed(4);
+  if (!n && !px && !tot) return [];
+  return [{ sym: null, isin, single: true, t: /reembolso|venta|sell|retirad/i.test(text) ? 'sell' : 'buy', d: d ? `${d[3]}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}` : null, n, px, tot }];
+}

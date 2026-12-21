@@ -1,0 +1,125 @@
+package io.github.proinversio.giny;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.security.MessageDigest;
+import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Llegeix les dades sincronitzades (xifrades) i en calcula el valor. Sense res d'Android, per poder-ho provar a l'ordinador. */
+final class Dades {
+    static final String SERVEI = "https://proinversio-preus.ferro-app.workers.dev";
+    double valor, cost, dia, anterior;
+    String data = "";
+
+    private static byte[] sha(String s) throws Exception { return MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8")); }
+    static String id(String codi) throws Exception { return Base64.getUrlEncoder().withoutPadding().encodeToString(sha("proinvest-id:" + codi)); }
+    static String desxifra(String codi, String dades) throws Exception {
+        String[] p = dades.split("\\."); Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(sha("proinvest-key:" + codi), "AES"), new GCMParameterSpec(128, Base64.getUrlDecoder().decode(p[0])));
+        return new String(c.doFinal(Base64.getUrlDecoder().decode(p[1])), "UTF-8");
+    }
+    private static String demana(String cami, String cos) throws IOException {
+        HttpURLConnection h = (HttpURLConnection) new URL(SERVEI + cami).openConnection();
+        try {
+            h.setConnectTimeout(15000); h.setReadTimeout(30000); h.setRequestProperty("Origin", "https://proinversio.github.io");
+            if (cos != null) { h.setRequestMethod("POST"); h.setDoOutput(true); h.getOutputStream().write(cos.getBytes("UTF-8")); }
+            if (h.getResponseCode() != 200) throw new IOException("HTTP " + h.getResponseCode());
+            InputStream in = h.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] b = new byte[8192]; int n;
+            while ((n = in.read(b)) > 0) out.write(b, 0, n);
+            return out.toString("UTF-8");
+        } finally { h.disconnect(); }
+    }
+
+    static final class Posicio { double n, cost; String divisa, isin, simbol; TreeMap<String, Double> propis = new TreeMap<>(); }
+    private static final class Lot { double n, cost; String d; Lot(double n, double cost, String d) { this.n = n; this.cost = cost; this.d = d; } }
+
+    private static int ordre(String t) { return t.equals("buy") ? 0 : t.equals("transfer") ? 1 : 2; }
+    /** Mateix FIFO per cartera que l'app. */
+    static Map<String, Posicio> posicions(JSONObject rec) throws Exception {
+        List<JSONObject> tx = new ArrayList<>(); Map<String, Posicio> out = new HashMap<>();
+        for (Iterator<String> it = rec.keys(); it.hasNext(); ) {
+            String k = it.next(); JSONObject o = rec.getJSONObject(k);
+            if (k.startsWith("t:")) tx.add(o);
+            else if (k.startsWith("f:")) {
+                Posicio p = new Posicio(); p.divisa = o.optString("ccy", "EUR"); p.isin = o.optString("isin", ""); p.simbol = o.optString("symbol", "");
+                JSONArray m = o.optJSONArray("manual"); if (m != null) for (int i = 0; i < m.length(); i++) p.propis.put(m.getJSONArray(i).getString(0), m.getJSONArray(i).getDouble(1));
+                out.put(k.substring(2), p);
+            }
+        }
+        Collections.sort(tx, new Comparator<JSONObject>() { @Override public int compare(JSONObject a, JSONObject b) {
+            int c = a.optString("d").compareTo(b.optString("d")); return c != 0 ? c : ordre(a.optString("t")) - ordre(b.optString("t")); } });
+        Map<String, ArrayDeque<Lot>> lots = new HashMap<>();
+        for (JSONObject t : tx) {
+            String f = t.getString("f"), port = t.optString("p") + "|", tipus = t.getString("t"); double n = t.getDouble("n"), px = t.getDouble("px");
+            if (!out.containsKey(f) || !rec.has("p:" + t.optString("p"))) continue;
+            out.get(f).propis.put(t.getString("d"), px);
+            if (tipus.equals("buy")) { cua(lots, port + f).add(new Lot(n, n * px * t.optDouble("fx", 1) + t.optDouble("fee", 0), t.getString("d"))); continue; }
+            List<Lot> trets = new ArrayList<>(); double falta = n, tret = 0; ArrayDeque<Lot> q = cua(lots, port + f);
+            while (falta > 1e-6 && !q.isEmpty()) {
+                Lot l = q.peek(); double x = Math.min(l.n, falta), c = l.cost * x / l.n; trets.add(new Lot(x, c, l.d)); l.n -= x; l.cost -= c; falta -= x; tret += x; if (l.n <= 1e-6) q.poll();
+            }
+            if (tipus.equals("transfer") && tret > 0) {
+                JSONObject to = t.getJSONObject("to"); String g = to.getString("f"); if (!out.containsKey(g)) continue;
+                if (to.optDouble("px", 0) > 0) out.get(g).propis.put(t.getString("d"), to.getDouble("px"));
+                List<Lot> tots = new ArrayList<>(cua(lots, port + g)); for (Lot l : trets) tots.add(new Lot(to.getDouble("n") * l.n / tret, l.cost, l.d));
+                Collections.sort(tots, new Comparator<Lot>() { @Override public int compare(Lot a, Lot b) { return a.d.compareTo(b.d); } });
+                lots.put(port + g, new ArrayDeque<>(tots));
+            }
+        }
+        for (Map.Entry<String, ArrayDeque<Lot>> e : lots.entrySet()) { Posicio p = out.get(e.getKey().substring(e.getKey().indexOf('|') + 1)); for (Lot l : e.getValue()) { p.n += l.n; p.cost += l.cost; } }
+        for (Iterator<Posicio> it = out.values().iterator(); it.hasNext(); ) if (it.next().n <= 1e-6) it.remove();
+        return out;
+    }
+    private static ArrayDeque<Lot> cua(Map<String, ArrayDeque<Lot>> m, String k) { ArrayDeque<Lot> q = m.get(k); if (q == null) { q = new ArrayDeque<>(); m.put(k, q); } return q; }
+
+    private static TreeMap<String, Double> preus(String cami) throws Exception {
+        JSONArray a = new JSONObject(demana(cami, null)).getJSONArray("prices"); TreeMap<String, Double> m = new TreeMap<>();
+        for (int i = 0; i < a.length(); i++) m.put(a.getJSONArray(i).getString(0), a.getJSONArray(i).getDouble(1)); return m;
+    }
+    private static double en(TreeMap<String, Double> m, String d) { Map.Entry<String, Double> e = m.floorEntry(d); return (e != null ? e : m.firstEntry()).getValue(); }
+
+    static Dades calcula(JSONObject rec) throws Exception {
+        Dades r = new Dades(); Calendar c = Calendar.getInstance(); c.add(Calendar.DAY_OF_MONTH, -20); String des = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.getTime()), avui = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        Map<String, TreeMap<String, Double>> canvis = new HashMap<>();
+        for (Posicio p : posicions(rec).values()) {
+            TreeMap<String, Double> fx = new TreeMap<>(); fx.put(avui, 1.0);
+            if (!p.divisa.equals("EUR")) { if (!canvis.containsKey(p.divisa)) canvis.put(p.divisa, preus("/fx?ccy=" + p.divisa + "&from=" + des)); fx = canvis.get(p.divisa); }
+            TreeMap<String, Double> m = null;
+            if (!p.isin.isEmpty() || !p.simbol.isEmpty()) try { m = preus("/prices?symbol=" + URLEncoder.encode(p.simbol, "UTF-8") + "&isin=" + URLEncoder.encode(p.isin, "UTF-8") + "&from=" + des); } catch (IOException e) { if (p.propis.isEmpty()) throw e; }
+            boolean mercat = m != null && !m.isEmpty(); if (!mercat) m = p.propis;
+            double ara = p.n * m.lastEntry().getValue() * en(fx, avui); r.valor += ara; r.cost += p.cost;
+            if (mercat && m.size() > 1) {
+                String d1 = m.lastKey(), d0 = m.lowerKey(d1); double canvi = p.n * (m.get(d1) * en(fx, d1) - m.get(d0) * en(fx, d0));
+                r.dia += canvi; r.anterior += ara - canvi; if (d1.compareTo(r.data) > 0) r.data = d1;
+            }
+        }
+        return r;
+    }
+    /** null si el codi ja no té dades. */
+    static Dades baixa(String codi) throws Exception {
+        JSONObject j = new JSONObject(demana("/sync-get", "{\"id\":\"" + id(codi) + "\"}")); if (j.isNull("data")) return null;
+        return calcula(new JSONObject(desxifra(codi, j.getString("data"))).getJSONObject("rec"));
+    }
+}

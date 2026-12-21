@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="fons">#1A1F1C</color><color name="tinta">#EDF1EE</color><color name="tinta2">#A0AAA4</color><color name="puja">#4CCB5E</color><color name="baixa">#F47F80</color><color name="accent">#8FD3B6</color>
+  <style name="Tema" parent="android:Theme.Material"><item name="android:colorAccent">@color/accent</item><item name="android:colorPrimary">#121614</item><item name="android:colorPrimaryDark">#121614</item></style>
+</resources>

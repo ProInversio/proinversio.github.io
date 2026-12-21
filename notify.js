@@ -1,0 +1,31 @@
+// Text dels avisos i alertes. El fan servir el service worker i l'app.
+import { db, cache, mirrorGet, mirrorPut } from './store.js';
+import { summary, gained, fund } from './calc.js';
+import { alerts } from './tools.js';
+import { addDays } from './core.js';
+import { money, signed, pct, date, num } from './format.js';
+
+/** Alertes noves des de l'última comprovació (de l'app o de l'avís). */
+export async function newAlerts() {
+  const seen = await mirrorGet('seen') || {}, { out, next } = alerts(db.funds, cache, seen, { max: db.ui.moves !== false });
+  await mirrorPut('seen', next);
+  return out.map(a => { const n = fund(a.id).name, c = fund(a.id).ccy;
+    return a.k === 'above' ? `${n} ha passat de ${num(a.lim)} ${c}: ara val ${num(a.v)}` : a.k === 'below' ? `${n} ha baixat de ${num(a.lim)} ${c}: ara val ${num(a.v)}`
+      : a.k === 'drop' ? `${n} ha caigut un ${pct(-a.v).replace('+', '')}` : `${n} és al valor més alt des del ${date(a.since)}`; });
+}
+export function reminders(day) {
+  const d = +day.slice(8); return db.rules.filter(r => r.remind && r.day === d && r.from <= day).map(r => `Avui toca aportar${db.ui.hide ? '' : ' ' + money(r.eur)}${r.f === '*' ? '' : ` a ${fund(r.f).name}`}`);
+}
+/** Títol i text de l'avís segons el dia i la freqüència triada. */
+export async function compose(day) {
+  const S = summary(db.txs, day), freq = db.ui.freq || 'd', wd = new Date(day + 'T12:00:00Z').getUTCDay(), lines = []; let title = 'ProInversió';
+  const d = Object.values(S.funds).filter(x => x.n > 0 && x.dayPct != null).map(x => x.d).sort().at(-1);
+  const amount = (g, p) => db.ui.hide ? pct(p) : `${signed(g)} (${pct(p)})`;
+  if (freq.includes('d') && wd % 6 && S.prev) title = `${db.ui.hide ? 'Últim dia: ' : ''}${amount(S.day, S.day / S.prev)}`;
+  if (S.value) lines.push(`${db.ui.hide ? `Guany total ${pct(S.gain / S.cost)}` : `Total ${money(S.value)}, guany ${signed(S.gain)}`}.${d ? ` Valors del ${date(d)}`.replace(/\.?$/, '.') : ''}`);
+  const period = (name, from) => { const g = gained(db.txs, from, day); if (!g?.base) return; const s = `${name}: ${amount(g.gain, g.gain / g.base)}`; if (title === 'ProInversió') title = s; else lines.unshift(s + '.'); };
+  if (freq.includes('m') && day.endsWith('-01')) period('Últim mes', addDays(day, -1).slice(0, 8) + '01');
+  if (freq.includes('w') && wd === 1) period('Última setmana', addDays(day, -7));
+  lines.unshift(...reminders(day).map(x => x + '.'), ...(await newAlerts()).map(x => x + '.'));
+  return { title, body: lines.join('\n') || 'Obre l\'app per veure el balanç d\'avui.' };
+}

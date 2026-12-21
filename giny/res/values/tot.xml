@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app">Giny ProInversió</string>
+  <color name="fons">#FFFFFF</color><color name="tinta">#17201B</color><color name="tinta2">#5D6861</color><color name="puja">#006C10</color><color name="baixa">#B92829</color><color name="accent">#1D5B45</color>
+  <style name="Tema" parent="android:Theme.Material.Light"><item name="android:colorAccent">@color/accent</item><item name="android:colorPrimary">@color/accent</item><item name="android:colorPrimaryDark">@color/accent</item></style>
+</resources>

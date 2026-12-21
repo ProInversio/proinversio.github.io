@@ -1,0 +1,1 @@
+Lector de text: tesseract.js 7.0.0 i tesseract.js-core (Apache-2.0), amb el model "spa" de tessdata (Apache-2.0).

@@ -4,18 +4,20 @@ import { iso, addDays } from './core.js';
 const K = 'proinvest:v1', Q = 'proinvest:preus:v1';
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 export const uid = () => crypto.randomUUID().slice(0, 8);
-export const blank = () => ({ app: 'proinvest', v: 1, ports: [], funds: {}, txs: [], rules: [], ui: { port: 'all', hide: false } });
+export const blank = () => ({ app: 'proinvest', v: 1, ports: [], funds: {}, txs: [], rules: [], goals: [], accounts: [], ui: { port: 'all', hide: false } });
 export let db = { ...blank(), ...read(K, {}) };
 export let cache = read(Q, {});
 // L'avís diari s'executa sense accés a localStorage: se li deixa una còpia a la memòria cau del navegador.
 export const MIRROR = 'dades-proinvest';
 const mirror = (k, v) => globalThis.caches?.open(MIRROR).then(c => c.put('/' + k, new Response(JSON.stringify(v)))).catch(() => {});
+export const mirrorGet = async k => { try { return await (await (await caches.open(MIRROR)).match('/' + k))?.json(); } catch { return undefined; } };
+export const mirrorPut = mirror;
 export async function loadMirror() {
   const c = await caches.open(MIRROR), get = async k => (await c.match('/' + k))?.json();
   db = { ...blank(), ...await get('db') }; cache = await get('cache') || {};
 }
 // Cada registre porta l'hora de l'últim canvi, per poder fusionar dispositius.
-const records = o => { const r = {}; for (const p of o.ports) r['p:' + p.id] = p; for (const k in o.funds) r['f:' + k] = o.funds[k]; for (const t of o.txs) r['t:' + t.id] = t; for (const x of o.rules) r['r:' + x.id] = x; return r; };
+const records = o => { const r = {}; for (const p of o.ports) r['p:' + p.id] = p; for (const k in o.funds) r['f:' + k] = o.funds[k]; for (const t of o.txs) r['t:' + t.id] = t; for (const [c, l] of [['r:', o.rules], ['g:', o.goals], ['a:', o.accounts]]) for (const x of l || []) r[c + x.id] = x; return r; };
 let seen = Object.fromEntries(Object.entries(records(db)).map(([k, v]) => [k, JSON.stringify(v)]));
 function stamp() {
   const r = records(db), st = db.stamps ??= {}, now = Date.now();
@@ -28,6 +30,7 @@ export function adopt({ rec, st }) {
   db.ports = pick('p').map(k => rec[k]); db.funds = Object.fromEntries(pick('f').map(k => [k.slice(2), rec[k]]));
   const P = new Set(db.ports.map(p => p.id)), okF = f => f in db.funds;
   db.txs = pick('t').map(k => rec[k]).filter(t => P.has(t.p) && okF(t.f) && (!t.to || okF(t.to.f))); db.rules = pick('r').map(k => rec[k]).filter(r => P.has(r.p));
+  db.goals = pick('g').map(k => rec[k]); db.accounts = pick('a').map(k => rec[k]);
   db.stamps = st; seen = Object.fromEntries(Object.entries(records(db)).map(([k, v]) => [k, JSON.stringify(v)])); store();
 }
 export const hooks = { saved: null };
@@ -44,7 +47,8 @@ export function checkBackup(o) {
     || (t.t === 'transfer' && !(F[t.to?.f] && num(t.to.n)))) throw Error('La còpia té algun moviment malmès i no s\'ha carregat.');
   return o;
 }
-export function restore(o) { checkBackup(o); db = { ...blank(), stamps: db.stamps, sync: db.sync, ports: o.ports, funds: o.funds, txs: o.txs, rules: Array.isArray(o.rules) ? o.rules : [], ui: { ...db.ui, port: o.ports.length === 1 ? o.ports[0].id : 'all' } }; save(); }
+const list = x => Array.isArray(x) ? x : [];
+export function restore(o) { checkBackup(o); db = { ...blank(), stamps: db.stamps, sync: db.sync, ports: o.ports, funds: o.funds, txs: o.txs, rules: list(o.rules), goals: list(o.goals), accounts: list(o.accounts), ui: { ...db.ui, port: o.ports.length === 1 ? o.ports[0].id : 'all' } }; save(); }
 
 export async function api(path, params, body) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 25000);
@@ -55,31 +59,58 @@ export async function api(path, params, body) {
 }
 export const search = q => api('search', { q });
 
+// Índexs de referència: ETF d'acumulació en euros.
+export const INDEXES = { 'EUNL.DE': 'MSCI World', 'SXR8.DE': 'S&P 500', 'IUSQ.DE': 'MSCI ACWI', 'IMAE.AS': 'MSCI Europe', 'IS3N.DE': 'MSCI Emergents', 'SXR7.DE': 'MSCI Zona euro' };
+/** Clau dels preus de l'índex triat: un ETF ('_index:SÍMBOL') o un dels fons propis. */
+export const indexKey = () => { const k = db.ui.index; return db.funds[k] ? k : '_index:' + (INDEXES[k] ? k : 'EUNL.DE'); };
+export const indexName = () => db.funds[db.ui.index]?.name || INDEXES[db.ui.index] || 'MSCI World';
+
+/** IPC general d'Espanya (INE), mensual. */
+export async function loadCpi() {
+  if (cache._cpi && Date.now() - cache._cpi.at < 5 * 864e5) return cache._cpi.p;
+  try {
+    const j = await (await fetch('https://servicios.ine.es/wstempus/js/ES/DATOS_SERIE/IPC290751?nult=400', { signal: AbortSignal.timeout(20000) })).json();
+    const p = j.Data.filter(x => x.Valor > 0).map(x => [`${x.Anyo}-${String(x.FK_Periodo).padStart(2, '0')}-01`, x.Valor]).sort((a, b) => a[0] < b[0] ? -1 : 1);
+    if (p.length) { cache._cpi = { p, at: Date.now() }; saveCache(); }
+  } catch { /* es fa servir l'última que hi hagi */ }
+  return cache._cpi?.p || null;
+}
+/** Comissió i empreses principals de cada fons. Canvien poc: es consulten un cop al mes. */
+export async function loadInfo(ids) {
+  let n = 0;
+  await Promise.all(ids.map(async id => {
+    const isin = db.funds[id]?.isin, k = 'info:' + id; if (!isin || (cache[k]?.isin === isin && Date.now() - cache[k].at < 30 * 864e5)) return;
+    try { cache[k] = { ...await api('info', { isin }), isin, at: Date.now() }; n++; } catch { /* queda el que hi havia */ }
+  }));
+  if (n) saveCache();
+}
+/** Comissió anual en %: la posada a mà o la de la fitxa del fons. */
+export const terOf = id => db.funds[id]?.ter ?? cache['info:' + id]?.ter ?? null;
+
 /** Baixa els valors nous de cada fons. Retorna els fons que han fallat. */
 export async function refresh(ids) {
   const failed = [], ccy = new Set();
   const load = async (key, path, params, from) => {
-    const old = cache[key]?.p || [], start = old.length && old[0][0] <= from ? addDays(old.at(-1)[0], -10) : from;
+    const old = cache[key]?.p || [], start = old.length && (old[0][0] <= from || cache[key].from <= from) ? addDays(old.at(-1)[0], -10) : from;
     const j = await api(path, { ...params, from: start });
     if (!j.prices?.length) throw Error('buit');
     const m = new Map(old); for (const [d, v] of j.prices) if (v > 0) m.set(d, v);
-    cache[key] = { p: [...m].sort((a, b) => a[0] < b[0] ? -1 : 1), at: Date.now(), src: j.source };
+    cache[key] = { p: [...m].sort((a, b) => a[0] < b[0] ? -1 : 1), at: Date.now(), src: j.source, from: cache[key]?.from < from ? cache[key].from : from };
     return j;
   };
   await Promise.all(ids.map(async id => {
     const f = db.funds[id]; if (f.manualOnly) return;
     const first = db.txs.filter(t => t.f === id || t.to?.f === id).map(t => t.d).sort()[0] || iso(new Date());
-    // Sempre almenys un any, perquè el gràfic del fons tingui context.
-    const year = addDays(iso(new Date()), f.watch ? -1830 : -366), from = addDays(first < year ? first : year, -10);
+    // Deu anys d'històric: calen per als màxims, les caigudes i les comparacions.
+    const old = addDays(iso(new Date()), -3650), from = addDays(first < old ? first : old, -10);
     try {
       const j = await load(id, 'prices', { symbol: f.symbol || '', isin: f.isin || '' }, from);
       if ((j.currency && j.currency !== f.ccy) || (j.isin && !f.isin)) { f.ccy = j.currency || f.ccy; f.isin ||= j.isin || ''; save(); }
     } catch { failed.push(id); }
     if (f.ccy !== 'EUR') ccy.add(f.ccy);
   }));
-  // Índex de referència: iShares Core MSCI World (acumulació, en euros).
-  const t0 = db.txs.map(t => t.d).sort()[0]; if (t0) await load('_index', 'prices', { symbol: 'EUNL.DE' }, addDays(t0, -10)).catch(() => {});
-  const old = db.txs.map(t => t.d).sort()[0] || iso(new Date()), year = addDays(iso(new Date()), -366);
+  const t0 = db.txs.map(t => t.d).sort()[0], ix = indexKey(); if (t0 && ix.startsWith('_')) await load(ix, 'prices', { symbol: ix.slice(7) }, addDays(t0, -10)).catch(() => {});
+  const old = db.txs.map(t => t.d).sort()[0] || iso(new Date()), year = addDays(iso(new Date()), -3650);
   await Promise.all([...ccy].map(c => load('FX:' + c, 'fx', { ccy: c }, addDays(old < year ? old : year, -10)).catch(() => failed.push('FX:' + c))));
   cache.at = Date.now(); saveCache(); return failed;
 }

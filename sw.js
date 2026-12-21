@@ -1,9 +1,9 @@
 import { loadMirror, refresh, db } from './store.js';
-import { reset, summary } from './calc.js';
+import { reset } from './calc.js';
 import { iso } from './core.js';
-import { money, signed, pct, date } from './format.js';
+import { compose } from './notify.js';
 
-const C = 'proinvest-2', FILES = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'store.js', 'calc.js', 'push.js', 'sync.js', 'chart.js', 'format.js', 'config.js', 'manifest.webmanifest', 'fonts/instrument-sans-latin-wght-normal.woff2', 'icons/icon-192.png'];
+const C = 'proinvest-3', FILES = ['./', 'index.html', 'app.css', 'app.js', 'ui.js', 'toolsui.js', 'tools.js', 'files.js', 'notify.js', 'lock.js', 'ocr.js', 'core.js', 'store.js', 'calc.js', 'push.js', 'sync.js', 'chart.js', 'format.js', 'config.js', 'manifest.webmanifest', 'fonts/instrument-sans-latin-wght-normal.woff2', 'icons/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('proinvest-') && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 // Xarxa primer (així les versions noves arriben soles) i memòria cau sense connexió.
@@ -14,13 +14,7 @@ self.addEventListener('fetch', e => { if (e.request.method !== 'GET' || new URL(
 async function notice() {
   let title = 'ProInversió', body = 'Obre l\'app per veure el balanç d\'avui.';
   try {
-    await loadMirror(); await refresh(Object.keys(db.funds)); reset();
-    const S = summary(db.txs, iso(new Date()));
-    if (S.prev) {
-      const d = Object.values(S.funds).filter(x => x.n > 0 && x.dayPct != null).map(x => x.d).sort().at(-1);
-      title = db.ui.hide ? `Últim dia: ${pct(S.day / S.prev)}` : `${signed(S.day)} (${pct(S.day / S.prev)})`;
-      body = db.ui.hide ? `Guany total ${pct(S.gain / S.cost)}. Valors del ${date(d)}.` : `Total ${money(S.value)}, guany ${signed(S.gain)}. Valors del ${date(d)}.`;
-    }
+    await loadMirror(); await refresh(Object.keys(db.funds)); reset(); ({ title, body } = await compose(iso(new Date())));
   } catch { /* sempre s'ha de mostrar alguna notificació */ }
   return self.registration.showNotification(title, { body, icon: 'icons/icon-192.png', tag: 'balanc', lang: 'ca' });
 }

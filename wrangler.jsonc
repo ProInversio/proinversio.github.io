@@ -1,0 +1,9 @@
+{
+  // Servei de preus, avisos i sincronització. La web se serveix des de GitHub Pages.
+  "name": "proinversio-preus",
+  "main": "worker/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "triggers": { "crons": ["0 * * * *"] },
+  "kv_namespaces": [{ "binding": "SUBS" }]
+}

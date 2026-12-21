@@ -3,7 +3,7 @@ import { reset, summary } from './calc.js';
 import { iso } from './core.js';
 import { money, signed, pct, date } from './format.js';
 
-const C = 'proinvest-1', FILES = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'store.js', 'calc.js', 'push.js', 'sync.js', 'chart.js', 'format.js', 'config.js', 'manifest.webmanifest', 'fonts/instrument-sans-latin-wght-normal.woff2', 'icons/icon-192.png'];
+const C = 'proinvest-2', FILES = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'store.js', 'calc.js', 'push.js', 'sync.js', 'chart.js', 'format.js', 'config.js', 'manifest.webmanifest', 'fonts/instrument-sans-latin-wght-normal.woff2', 'icons/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('proinvest-') && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 // Xarxa primer (així les versions noves arriben soles) i memòria cau sense connexió.

@@ -67,7 +67,8 @@ function render() {
   <div class="cols"><div><section class="card"><div class="row"><h2>Evolució</h2>${seg([['gain', 'Guany'], ['value', 'Valor'], ['index', 'Índex']], view.mode, 'mode', 'Què es mostra')}</div>
     <div class="chart" id="chart"></div>
     ${view.mode === 'value' ? '<div class="legend"><span><i style="background:var(--s1)"></i>Valor</span><span><i style="background:var(--ink2)"></i>Cost de compra</span></div>' : ''}
-    ${view.mode === 'index' ? '<div class="legend"><span><i style="background:var(--s1)"></i>La teva cartera</span><span><i style="background:var(--f2)"></i>Els mateixos diners a l\'MSCI World</span></div>' : ''}
+    ${view.mode !== 'index' && txs.some(t => t.open) ? '<p class="note"><b>Estimació:</b> com si haguessis tingut sempre les participacions d\'ara. Amb les compres reals sortirà l\'evolució de debò.</p>' : ''}
+    ${view.mode === 'index' && !txs.some(t => t.open) ? '<div class="legend"><span><i style="background:var(--s1)"></i>La teva cartera</span><span><i style="background:var(--f2)"></i>Els mateixos diners a l\'MSCI World</span></div>' : ''}
     <div class="row" style="margin-top:10px">${seg(Object.keys(RANGES).map(k => [k, k]), view.range, 'range', 'Període')}</div></section></div>
   <div><div class="tabs">${seg([['fons', 'Fons'], ['mov', 'Moviments'], ['ana', 'Anàlisi']], view.tab, 'tab', 'Secció')}</div>
   <section class="card">${{ fons: () => fundList(S, open), mov: () => txList(txs), ana: () => analysis(S, open, txs) }[view.tab]()}</section></div></div>`;
@@ -81,11 +82,18 @@ function renderWatch() {
     return `<li><button class="item" data-fund="${esc(f)}"><span class="n">${esc(fund(f).name)}</span><span class="r v">${l ? `${num(l[1], 4, 2)} ${esc(fund(f).ccy)}` : '–'}</span>
       <span class="s chg">${c(1, 'Últim dia')}${c(30, '1 mes')}${c(182, '6 mesos')}${c(365, '1 any')}</span><span class="s wide">${stamp(f, l?.[0])}</span></button></li>`; }).join('')}</ul></section>`;
 }
+/** Sense les dates reals de compra, el gràfic s'estima amb les participacions d'ara i l'històric dels fons. */
+function backdate(txs) {
+  const open = txs.filter(t => t.open), firsts = open.map(t => cache[t.f]?.p?.[0]?.[0]);
+  if (!open.length || firsts.some(d => !d)) return txs;
+  const from = firsts.sort().at(-1); return txs.map(t => t.open && t.d > from ? { ...t, d: from } : t);
+}
 const flowsOf = txs => summary(txs, today()).flows;
 function drawMain(txs) {
   const el = $('#chart'); if (!el) return;
-  const mode = view.mode, h = history(txs, today()), ax = v => db.ui.hide ? '••' : eur0(v);
+  const mode = view.mode, h = history(backdate(txs), today()), ax = v => db.ui.hide ? '••' : eur0(v);
   if (mode === 'index') {
+    if (txs.some(t => t.open)) { el.innerHTML = '<p class="note">Per comparar-ho amb l\'índex calen les dates reals de les teves compres. Importa-les des de Moviments.</p>'; return; }
     const idx = versus(flowsOf(txs), cache._index?.p, h.map(p => p.d));
     if (!idx) { el.innerHTML = '<p class="note">Encara no hi ha dades de l\'índex per a aquestes dates.</p>'; return; }
     const pts = cut(h.map(p => ({ ...p, idx: idx.get(p.d) })), view.range);

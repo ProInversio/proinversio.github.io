@@ -54,6 +54,20 @@ async function ft(code, from) {
   return { currency: e.Currency || s.currency, name: s.name, isin: s.isin, prices, source: 'Financial Times' };
 }
 
+const text = s => s.replace(/<[^>]+>/g, '').replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&quot;/g, '"').replace(/&amp;/g, '&').trim();
+export function parseTer(html) { const m = html.match(/Ongoing charge[^<]*<\/th>\s*<td[^>]*>([\d.]+)%/i); return m ? +m[1] : null; }
+export function parseTop(html) {
+  const i = html.indexOf('>Company<'); if (i < 0) return [];
+  return [...html.slice(i, html.indexOf('</table>', i)).matchAll(/<tr>\s*<td class="mod-ui-table__cell--text">([\s\S]*?)<\/td>[\s\S]*?<td>(-?[\d.]+)%<\/td>/g)]
+    .map(m => [text(m[1].split('<br')[0]), +m[2]]).filter(x => x[0] && x[1] > 0);
+}
+async function info(isin) {
+  const s = (await ftSearch(isin)).find(x => x.isin === isin); if (!s) throw Error('FT: no trobat');
+  const page = p => get(`https://markets.ft.com/data/funds/tearsheet/${p}?s=${isin}:${s.currency}`, 'text').catch(() => null);
+  const [a, b] = await Promise.all([page('summary'), page('holdings')]); if (a == null && b == null) throw Error('FT: sense fitxa');
+  return { ter: a && parseTer(a), top: b ? parseTop(b) : [], source: 'Financial Times' };
+}
+
 export function sameFund(a, b) {
   const m = new Map(a.prices), both = b.prices.filter(p => m.has(p[0])).slice(-20);
   return a.currency === b.currency && both.length >= 2 && both.filter(([d, v]) => Math.abs(v / m.get(d) - 1) < .002).length >= both.length * .7;
@@ -85,6 +99,10 @@ export async function handle(url) {
     if (f && sameFund(y, f)) return [200, f];
     if (y) return [200, y];
     return [502, { error: errors.join(' · ') }];
+  }
+  if (url.pathname === '/info') {
+    const isin = (q.get('isin') || '').toUpperCase(); if (!/^[A-Z]{2}[0-9A-Z]{9}\d$/.test(isin)) return [400, { error: 'ISIN no vàlid' }];
+    return [200, await info(isin)];
   }
   if (url.pathname === '/fx') {
     const c = (q.get('ccy') || '').toUpperCase(); if (!/^[A-Z]{3}$/.test(c)) return [400, { error: 'Divisa no vàlida' }];
@@ -129,20 +147,22 @@ export async function push(path, body, env) {
   const id = await subId(e);
   if (path === '/subscribe') {
     const h = body.hour; if (!Number.isInteger(h) || h < 0 || h > 23) return [400, { error: 'Hora no vàlida' }];
-    await env.SUBS.put(id, e, { metadata: { h } }); return [200, { ok: true }];
+    const f = String(body.freq ?? 'd'); if (!/^d?w?m?$/.test(f) || !f) return [400, { error: 'Freqüència no vàlida' }];
+    await env.SUBS.put(id, e, { metadata: { h, f } }); return [200, { ok: true }];
   }
   if (path === '/unsubscribe') { await env.SUBS.delete(id); return [200, { ok: true }]; }
   // Prova: només a qui ja s'ha apuntat.
   if (!await env.SUBS.get(id)) return [404, { error: 'Primer activa l\'avís' }];
   const s = await send(env, e); return s < 300 ? [200, { ok: true }] : [502, { error: `No s'ha pogut enviar (${s})` }];
 }
+/** Diari (d) de dilluns a divendres, setmanal (w) els dilluns i mensual (m) el dia 1. */
 export async function daily(env, now = new Date()) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', weekday: 'short', hour: '2-digit', hourCycle: 'h23' }).formatToParts(now).map(x => [x.type, x.value]));
-  if (['Sat', 'Sun'].includes(p.weekday)) return 0;
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', weekday: 'short', day: 'numeric', hour: '2-digit', hourCycle: 'h23' }).formatToParts(now).map(x => [x.type, x.value]));
+  const due = [!['Sat', 'Sun'].includes(p.weekday) && 'd', p.weekday === 'Mon' && 'w', p.day === '1' && 'm'].filter(Boolean); if (!due.length) return 0;
   let cursor, n = 0;
   do {
     const l = await env.SUBS.list({ prefix: 's:', cursor }); cursor = l.list_complete ? null : l.cursor;
-    for (const k of l.keys) if (k.metadata?.h === +p.hour) { await send(env, await env.SUBS.get(k.name)).catch(() => {}); n++; }
+    for (const k of l.keys) if (k.metadata?.h === +p.hour && due.some(x => (k.metadata.f || 'd').includes(x))) { await send(env, await env.SUBS.get(k.name)).catch(() => {}); n++; }
   } while (cursor);
   return n;
 }

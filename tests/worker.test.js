@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import worker, { push, daily, handle, sameFund } from '../worker/worker.js';
+import worker, { push, daily, handle, sameFund, parseTer, parseTop } from '../worker/worker.js';
 const kv = () => { const m = new Map(); return { m, async get(k, t) { const v = m.get(k)?.v ?? null; return t === 'json' && v ? JSON.parse(v) : v; }, async put(k, v, o) { m.set(k, { v, metadata: o?.metadata }); }, async delete(k) { m.delete(k); }, async list({ prefix }) { return { list_complete: true, keys: [...m].filter(([k]) => k.startsWith(prefix)).map(([name, x]) => ({ name, metadata: x.metadata })) }; } }; };
 const E = 'https://fcm.googleapis.com/fcm/send/abc';
 test('avís: alta, enviament signat a l\'hora de Madrid, baixa quan caduca', async t => {
@@ -24,4 +24,13 @@ test('rebutja adreces i orígens estranys', async () => {
 test('no confon un fons amb un altre', () => {
   const s = (c, k) => ({ currency: c, prices: [['2026-01-01', 10 * k], ['2026-01-02', 11 * k], ['2026-01-05', 12 * k]] });
   assert.equal(sameFund(s('EUR', 1), s('EUR', 1)), true); assert.equal(sameFund(s('EUR', 1), s('EUR', 1.1)), false); assert.equal(sameFund(s('EUR', 1), s('GBP', 1)), false);
+});
+test('avís setmanal i mensual', async t => {
+  const env = { SUBS: kv() }; t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 201 }));
+  await push('/subscribe', { endpoint: E, hour: 9, freq: 'wm' }, env); assert.equal((await push('/subscribe', { endpoint: E, hour: 9, freq: 'x' }, env))[0], 400);
+  assert.equal(await daily(env, new Date('2026-12-21T08:00Z')), 1); assert.equal(await daily(env, new Date('2026-12-22T08:00Z')), 0); assert.equal(await daily(env, new Date('2026-08-01T07:00Z')), 1);
+});
+test('fitxa: comissió i empreses', () => {
+  assert.equal(parseTer('<th>Ongoing charge</th><td>0.16%</td>'), .16);
+  assert.deepEqual(parseTop('<th>Company</th></thead><tr><td class="mod-ui-table__cell--text"><a href="x">A &amp; B</a><br/><span>A</span></td><td><span>+1%</span></td><td>8.16%</td><td></td></tr><tr><td class="mod-ui-table__cell--text">C<br/></td><td>--</td><td>2.00%</td></tr></table>'), [['A & B', 8.16], ['C', 2]]);
 });

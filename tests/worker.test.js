@@ -1,0 +1,27 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import worker, { push, daily, handle, sameFund } from '../worker/worker.js';
+const kv = () => { const m = new Map(); return { m, async get(k, t) { const v = m.get(k)?.v ?? null; return t === 'json' && v ? JSON.parse(v) : v; }, async put(k, v, o) { m.set(k, { v, metadata: o?.metadata }); }, async delete(k) { m.delete(k); }, async list({ prefix }) { return { list_complete: true, keys: [...m].filter(([k]) => k.startsWith(prefix)).map(([name, x]) => ({ name, metadata: x.metadata })) }; } }; };
+const E = 'https://fcm.googleapis.com/fcm/send/abc';
+test('avís: alta, enviament signat a l\'hora de Madrid, baixa quan caduca', async t => {
+  const env = { SUBS: kv() }, sent = []; let status = 201;
+  t.mock.method(globalThis, 'fetch', async (u, o) => { sent.push([u, o]); return new Response(null, { status }); });
+  assert.equal((await push('/subscribe', { endpoint: E, hour: 20 }, env))[0], 200);
+  const { key } = (await push('/key', null, env))[1];
+  assert.equal(await daily(env, new Date('2026-12-21T19:00Z')), 1); assert.equal(await daily(env, new Date('2026-12-21T20:00Z')), 0); assert.equal(await daily(env, new Date('2026-12-20T19:00Z')), 0); assert.equal(await daily(env, new Date('2026-07-20T18:00Z')), 1);
+  const [, tok, k] = sent[0][1].headers.Authorization.match(/^vapid t=(.+), k=(.+)$/); assert.equal(k, key);
+  const [h, p, s] = tok.split('.'), pub = await crypto.subtle.importKey('raw', Buffer.from(k, 'base64url'), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, Buffer.from(s, 'base64url'), Buffer.from(h + '.' + p)));
+  assert.equal(JSON.parse(Buffer.from(p, 'base64url')).aud, 'https://fcm.googleapis.com');
+  status = 410; await daily(env, new Date('2026-12-21T19:00Z')); assert.equal(await daily(env, new Date('2026-12-21T19:00Z')), 0);
+});
+test('rebutja adreces i orígens estranys', async () => {
+  const env = { SUBS: kv() };
+  assert.equal((await push('/subscribe', { endpoint: 'https://evil.example/x', hour: 20 }, env))[0], 400);
+  assert.equal((await push('/test', { endpoint: E }, env))[0], 404);
+  assert.equal((await worker.fetch(new Request('https://w/prices?symbol=A', { headers: { Origin: 'https://evil.example' } }), env)).status, 403);
+  assert.equal((await handle(new URL('https://w/prices?symbol=../x')))[0], 400);
+});
+test('no confon un fons amb un altre', () => {
+  const s = (c, k) => ({ currency: c, prices: [['2026-01-01', 10 * k], ['2026-01-02', 11 * k], ['2026-01-05', 12 * k]] });
+  assert.equal(sameFund(s('EUR', 1), s('EUR', 1)), true); assert.equal(sameFund(s('EUR', 1), s('EUR', 1.1)), false); assert.equal(sameFund(s('EUR', 1), s('GBP', 1)), false);
+});

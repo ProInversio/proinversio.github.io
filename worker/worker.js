@@ -1,0 +1,161 @@
+// ProInversió: servei de preus (Cloudflare Worker, pla gratuït).
+// Només llegeix valors públics de fons. No rep ni desa imports ni participacions.
+const ORIGINS = /^(https:\/\/proinversio\.github\.io|http:\/\/localhost:\d+)$/;
+const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36', Accept: '*/*' };
+const Y = 'https://query1.finance.yahoo.com';
+const day = ts => new Date(ts * 1000).toISOString().slice(0, 10);
+
+async function get(url, type = 'json') {
+  const r = await fetch(url, { headers: UA, cf: { cacheTtl: 1800, cacheEverything: true } });
+  if (!r.ok) throw Error(`${new URL(url).hostname} ${r.status}`);
+  return r[type]();
+}
+async function yahooSearch(q) {
+  const j = await get(`${Y}/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=15&newsCount=0`);
+  return (j.quotes || []).filter(x => x.symbol);
+}
+async function yahooChart(symbol, from) {
+  const p1 = Math.floor(Date.parse(from) / 1000), p2 = Math.floor(Date.now() / 1000) + 86400;
+  const j = await get(`${Y}/v8/finance/chart/${encodeURIComponent(symbol)}?period1=${p1}&period2=${p2}&interval=1d`);
+  const r = j.chart?.result?.[0]; if (!r) throw Error('Yahoo: sense dades');
+  const off = r.meta.gmtoffset || 0, c = r.indicators.quote[0].close || [], m = new Map();
+  (r.timestamp || []).forEach((t, i) => { if (c[i] > 0) m.set(day(t + off), +c[i].toFixed(6)); });
+  if (r.meta.regularMarketPrice > 0 && r.meta.regularMarketTime) m.set(day(r.meta.regularMarketTime + off), r.meta.regularMarketPrice);
+  let prices = [...m].filter(x => x[0] >= from).sort((a, b) => a[0] < b[0] ? -1 : 1), currency = r.meta.currency;
+  if (currency === 'GBp') { currency = 'GBP'; prices = prices.map(([d, v]) => [d, v / 100]); }
+  return { currency, name: r.meta.longName || r.meta.shortName, prices, source: 'Yahoo Finance' };
+}
+async function yahoo(symbol, isin, from) {
+  const tries = symbol ? (/^0P\w{8}$/.test(symbol) ? [symbol + '.F', symbol] : [symbol]) : [];
+  let err;
+  for (const s of tries) try { const r = await yahooChart(s, from); if (r.prices.length) return r; } catch (e) { err = e; }
+  for (const q of [isin, symbol].filter(Boolean)) for (const x of (await yahooSearch(q)).sort((a, b) => b.symbol.startsWith('0P') - a.symbol.startsWith('0P')).slice(0, 3))
+    try { const r = await yahooChart(x.symbol, from); if (r.prices.length) return r; } catch (e) { err = e; }
+  throw err || Error('Yahoo: no trobat');
+}
+// Financial Times: el valor més recent per als fons. La cerca entén ISIN, codi Morningstar (0P…) i nom.
+async function ftSearch(q) {
+  const j = await get(`https://markets.ft.com/data/searchapi/searchsecurities?query=${encodeURIComponent(q)}`);
+  return (j.data?.security || []).filter(s => s.assetClass === 'Funds' && s.xid).map(s => {
+    const [isin, currency = ''] = s.symbol.split(':'); return { isin, currency, name: s.name, xid: s.xid };
+  });
+}
+async function ft(code, from) {
+  if (!/^(0P\w{8}|[A-Z]{2}[0-9A-Z]{9}\d)$/.test(code)) throw Error('FT: codi no compatible');
+  const found = await ftSearch(code), s = code.startsWith('0P') ? found[0] : found.find(x => x.isin === code); if (!s) throw Error('FT: no trobat');
+  const days = Math.min(3700, Math.ceil((Date.now() - Date.parse(from)) / 864e5) + 3);
+  const r = await fetch('https://markets.ft.com/data/chartapi/series', { method: 'POST', headers: { ...UA, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ days, dataNormalized: false, dataPeriod: 'Day', dataInterval: 1, realtime: false, yFormat: '0.######', timeServiceFormat: 'JSON', returnDateType: 'ISO8601',
+      elements: [{ Label: 'a', Type: 'price', Symbol: s.xid, OverlayIndicators: [], Params: {} }] }) });
+  if (!r.ok) throw Error(`FT ${r.status}`);
+  const j = await r.json(), e = j.Elements?.[0], v = e?.ComponentSeries?.find(c => c.Type === 'Close')?.Values || [];
+  const prices = (j.Dates || []).map((d, k) => [d.slice(0, 10), v[k]]).filter(x => x[1] > 0 && x[0] >= from);
+  if (!prices.length) throw Error('FT: sense valors');
+  return { currency: e.Currency || s.currency, name: s.name, isin: s.isin, prices, source: 'Financial Times' };
+}
+
+export function sameFund(a, b) {
+  const m = new Map(a.prices), both = b.prices.filter(p => m.has(p[0])).slice(-20);
+  return a.currency === b.currency && both.length >= 2 && both.filter(([d, v]) => Math.abs(v / m.get(d) - 1) < .002).length >= both.length * .7;
+}
+
+export async function handle(url) {
+  const q = url.searchParams, from = /^\d{4}-\d\d-\d\d$/.test(q.get('from') || '') ? q.get('from') : new Date(Date.now() - 370 * 864e5).toISOString().slice(0, 10);
+  if (url.pathname === '/search') {
+    const s = (q.get('q') || '').trim().slice(0, 80); if (s.length < 3) return [400, { error: 'Cerca massa curta' }];
+    const [f, y] = await Promise.all([ftSearch(s).catch(() => []), yahooSearch(s).catch(() => [])]);
+    const funds = f.slice(0, 12).map(x => ({ symbol: '', isin: x.isin, name: x.name, currency: x.currency }));
+    // De Yahoo, els ETF, accions i índexs; i els fons només si l'FT no en té cap (plans de pensions, per exemple).
+    const more = y.filter(x => ['ETF', 'EQUITY', 'INDEX', ...(funds.length ? [] : ['MUTUALFUND'])].includes(x.quoteType)).slice(0, 6);
+    const extra = await Promise.all(more.map(async x => {
+      const c = await yahooChart(x.symbol, new Date(Date.now() - 15 * 864e5).toISOString().slice(0, 10)).catch(() => ({}));
+      return { symbol: x.symbol.replace(/^(0P\w{8})\.F$/, '$1'), isin: '', name: x.longname || x.shortname || x.symbol, currency: c.currency || '' };
+    }));
+    const results = [...funds, ...extra.filter(x => x.currency)];
+    return [200, { results }];
+  }
+  if (url.pathname === '/prices') {
+    const symbol = (q.get('symbol') || '').toUpperCase(), isin = (q.get('isin') || '').toUpperCase();
+    if (!/^[0-9A-Z.\-^=]{0,20}$/.test(symbol) || !/^([A-Z]{2}[0-9A-Z]{9}\d)?$/.test(isin) || !(symbol || isin)) return [400, { error: 'Codi no vàlid' }];
+    const errors = [], safe = p => p.catch(e => { errors.push(e.message); return null; });
+    if (isin) { const r = await safe(ft(isin, from)); if (r) return [200, r]; }
+    const [y, f] = await Promise.all([safe(yahoo(symbol, isin, from)), isin ? null : safe(ft(symbol, from))]);
+    if (f && !y) return [502, { error: 'No s\'ha pogut comprovar que sigui el mateix fons' }];
+    // La cerca de l'FT per codi Morningstar pot tornar un altre fons: només es fa servir si coincideix amb Yahoo.
+    if (f && sameFund(y, f)) return [200, f];
+    if (y) return [200, y];
+    return [502, { error: errors.join(' · ') }];
+  }
+  if (url.pathname === '/fx') {
+    const c = (q.get('ccy') || '').toUpperCase(); if (!/^[A-Z]{3}$/.test(c)) return [400, { error: 'Divisa no vàlida' }];
+    return [200, await yahooChart(`${c}EUR=X`, from)];
+  }
+  return [404, { error: 'No existeix' }];
+}
+// ---------- Avís diari i sincronització ----------
+// Es desa només l'adreça de notificació i l'hora. L'avís s'envia buit: el mòbil calcula el balanç.
+const PUSH = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[\w-]+\.push\.apple\.com|[\w.-]+\.notify\.windows\.com)\//;
+const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const EC = { name: 'ECDSA', namedCurve: 'P-256' };
+async function keys(env) {
+  let k = await env.SUBS.get('vapid', 'json');
+  if (!k) { // Es creen soles el primer cop
+    const p = await crypto.subtle.generateKey(EC, true, ['sign', 'verify']);
+    k = { pub: b64(await crypto.subtle.exportKey('raw', p.publicKey)), jwk: await crypto.subtle.exportKey('jwk', p.privateKey) };
+    await env.SUBS.put('vapid', JSON.stringify(k));
+  }
+  return k;
+}
+const subId = async e => 's:' + b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(e)));
+export async function send(env, endpoint) {
+  const k = await keys(env), txt = o => b64(new TextEncoder().encode(JSON.stringify(o)));
+  const head = `${txt({ typ: 'JWT', alg: 'ES256' })}.${txt({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: 'https://proinversio.github.io' })}`;
+  const key = await crypto.subtle.importKey('jwk', k.jwk, EC, false, ['sign']);
+  const sig = b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(head)));
+  const r = await fetch(endpoint, { method: 'POST', headers: { TTL: '14400', Urgency: 'normal', Authorization: `vapid t=${head}.${sig}, k=${k.pub}` } });
+  if (r.status === 404 || r.status === 410) await env.SUBS.delete(await subId(endpoint));
+  return r.status;
+}
+export async function push(path, body, env) {
+  if (!env.SUBS) return [503, { error: 'Falta activar el magatzem SUBS al servei' }];
+  if (path === '/key') return [200, { key: (await keys(env)).pub }];
+  if (path === '/sync-get' || path === '/sync-put') { // Contingut xifrat al dispositiu: aquí no es pot llegir
+    if (!/^[\w-]{43}$/.test(body?.id || '')) return [400, { error: 'Codi no vàlid' }];
+    if (path === '/sync-get') return [200, { data: await env.SUBS.get('d:' + body.id) }];
+    if (typeof body.data !== 'string' || body.data.length > 1e6 || !/^[\w-]+\.[\w-]+$/.test(body.data)) return [400, { error: 'Dades no vàlides' }];
+    await env.SUBS.put('d:' + body.id, body.data, { expirationTtl: 730 * 86400 }); return [200, { ok: true }];
+  }
+  const e = String(body?.endpoint || ''); if (!PUSH.test(e) || e.length > 1000) return [400, { error: 'Adreça no vàlida' }];
+  const id = await subId(e);
+  if (path === '/subscribe') {
+    const h = body.hour; if (!Number.isInteger(h) || h < 0 || h > 23) return [400, { error: 'Hora no vàlida' }];
+    await env.SUBS.put(id, e, { metadata: { h } }); return [200, { ok: true }];
+  }
+  if (path === '/unsubscribe') { await env.SUBS.delete(id); return [200, { ok: true }]; }
+  // Prova: només a qui ja s'ha apuntat.
+  if (!await env.SUBS.get(id)) return [404, { error: 'Primer activa l\'avís' }];
+  const s = await send(env, e); return s < 300 ? [200, { ok: true }] : [502, { error: `No s'ha pogut enviar (${s})` }];
+}
+export async function daily(env, now = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', weekday: 'short', hour: '2-digit', hourCycle: 'h23' }).formatToParts(now).map(x => [x.type, x.value]));
+  if (['Sat', 'Sun'].includes(p.weekday)) return 0;
+  let cursor, n = 0;
+  do {
+    const l = await env.SUBS.list({ prefix: 's:', cursor }); cursor = l.list_complete ? null : l.cursor;
+    for (const k of l.keys) if (k.metadata?.h === +p.hour) { await send(env, await env.SUBS.get(k.name)).catch(() => {}); n++; }
+  } while (cursor);
+  return n;
+}
+const PUSH_PATHS = ['/key', '/subscribe', '/unsubscribe', '/test', '/sync-get', '/sync-put'];
+export default {
+  async scheduled(ev, env, ctx) { ctx.waitUntil(daily(env)); },
+  async fetch(req, env) {
+    const o = req.headers.get('Origin') || '', ok = ORIGINS.test(o), url = new URL(req.url), isPush = PUSH_PATHS.includes(url.pathname);
+    const h = { 'Content-Type': 'application/json', 'Cache-Control': isPush ? 'no-store' : 'public, max-age=900', Vary: 'Origin', ...(ok && { 'Access-Control-Allow-Origin': o }) };
+    const out = (s, b) => new Response(JSON.stringify(b), { status: s, headers: s === 200 ? h : { ...h, 'Cache-Control': 'no-store' } });
+    if (!ok) return out(403, { error: 'Origen no permès' });
+    if (req.method !== (isPush && url.pathname !== '/key' ? 'POST' : 'GET')) return out(405, { error: 'Mètode no permès' });
+    try { return out(...(isPush ? await push(url.pathname, req.method === 'POST' ? await req.json() : null, env) : await handle(url))); }
+    catch (e) { return out(502, { error: e.message }); }
+  }
+};

@@ -12,7 +12,7 @@ public class Feina extends JobService {
             if (codi != null) try {
                 Dades d = Dades.baixa(codi);
                 if (d == null) avis = "Encara no hi ha dades sincronitzades";
-                else if (codi.equals(p.getString("codi", null))) p.edit().putString("valor", "" + d.valor).putString("cost", "" + d.cost).putString("despeses", "" + d.despeses).putString("dia", "" + d.dia).putString("anterior", "" + d.anterior).putString("data", d.data).putLong("hora", System.currentTimeMillis()).apply();
+                else if (codi.equals(p.getString("codi", null))) p.edit().putString("valor", "" + d.valor).putString("cost", "" + d.cost).putString("despeses", "" + d.despeses).putString("dia", "" + d.dia).putString("anterior", "" + d.anterior).putString("data", d.data).putString("corba", d.corba).putLong("hora", System.currentTimeMillis()).apply();
             } catch (Exception e) { avis = "No s'ha pogut actualitzar"; torna = true; }
             Giny.pinta(Feina.this, avis); jobFinished(j, torna);
         } }.start();

@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
@@ -32,6 +33,9 @@ final class Dades {
     static final String SERVEI = "https://proinversio-preus.ferro-app.workers.dev";
     double valor, cost, despeses, dia, anterior;
     String data = "";
+    /** Guany de cada dia dels últims tres mesos, separat per comes. */
+    String corba = "";
+    private static final int DIES = 92;
 
     private static byte[] sha(String s) throws Exception { return MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8")); }
     static String id(String codi) throws Exception { return Base64.getUrlEncoder().withoutPadding().encodeToString(sha("proinvest-id:" + codi)); }
@@ -57,11 +61,13 @@ final class Dades {
 
     private static int ordre(String t) { return t.equals("buy") ? 0 : t.equals("transfer") ? 1 : 2; }
     /** Mateix FIFO per cartera que l'app. */
-    static Map<String, Posicio> posicions(JSONObject rec) throws Exception {
+    static Map<String, Posicio> posicions(JSONObject rec) throws Exception { return posicions(rec, "9999"); }
+    /** El que hi havia un dia concret. Una posició inicial sense data compta com si hi hagués estat sempre, igual que al gràfic de l'app. */
+    static Map<String, Posicio> posicions(JSONObject rec, String fins) throws Exception {
         List<JSONObject> tx = new ArrayList<>(); Map<String, Posicio> out = new HashMap<>();
         for (Iterator<String> it = rec.keys(); it.hasNext(); ) {
             String k = it.next(); JSONObject o = rec.getJSONObject(k);
-            if (k.startsWith("t:")) tx.add(o);
+            if (k.startsWith("t:")) { if (Boolean.TRUE.equals(o.opt("open")) || o.optString("d").compareTo(fins) <= 0) tx.add(o); }
             else if (k.startsWith("f:")) {
                 Posicio p = new Posicio(); p.divisa = o.optString("ccy", "EUR"); p.isin = o.optString("isin", ""); p.simbol = o.optString("symbol", "");
                 JSONArray m = o.optJSONArray("manual"); if (m != null) for (int i = 0; i < m.length(); i++) p.propis.put(m.getJSONArray(i).getString(0), m.getJSONArray(i).getDouble(1));
@@ -101,22 +107,42 @@ final class Dades {
     private static double en(TreeMap<String, Double> m, String d) { Map.Entry<String, Double> e = m.floorEntry(d); return (e != null ? e : m.firstEntry()).getValue(); }
 
     static Dades calcula(JSONObject rec) throws Exception {
-        Dades r = new Dades(); Calendar c = Calendar.getInstance(); c.add(Calendar.DAY_OF_MONTH, -20); String des = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.getTime()), avui = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        Dades r = new Dades(); Calendar c = Calendar.getInstance(); c.add(Calendar.DAY_OF_MONTH, -DIES - 10); String des = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.getTime()), avui = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        c.add(Calendar.DAY_OF_MONTH, 10); String inici = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.getTime()); Map<String, TreeMap<String, Double>> tots = new HashMap<>(), divises = new HashMap<>(); TreeSet<String> dies = new TreeSet<>();
         for (Iterator<String> it = rec.keys(); it.hasNext(); ) { String k = it.next(); if (k.startsWith("c:")) r.despeses += rec.getJSONObject(k).optDouble("eur", 0); }
         Map<String, TreeMap<String, Double>> canvis = new HashMap<>();
-        for (Posicio p : posicions(rec).values()) {
+        Map<String, Posicio> ara0 = posicions(rec);
+        for (Map.Entry<String, Posicio> e0 : ara0.entrySet()) {
+            Posicio p = e0.getValue();
             TreeMap<String, Double> fx = new TreeMap<>(); fx.put(avui, 1.0);
             if (!p.divisa.equals("EUR")) { if (!canvis.containsKey(p.divisa)) canvis.put(p.divisa, preus("/fx?ccy=" + p.divisa + "&from=" + des)); fx = canvis.get(p.divisa); }
             TreeMap<String, Double> m = null;
             if (!p.isin.isEmpty() || !p.simbol.isEmpty()) try { m = preus("/prices?symbol=" + URLEncoder.encode(p.simbol, "UTF-8") + "&isin=" + URLEncoder.encode(p.isin, "UTF-8") + "&from=" + des); } catch (IOException e) { if (p.propis.isEmpty()) throw e; }
-            boolean mercat = m != null && !m.isEmpty(); if (!mercat) m = p.propis;
+            boolean mercat = m != null && !m.isEmpty(); if (!mercat) m = p.propis; tots.put(e0.getKey(), m); divises.put(e0.getKey(), fx); if (mercat) dies.addAll(m.tailMap(inici).keySet());
             double ara = p.n * m.lastEntry().getValue() * en(fx, avui); r.valor += ara; r.cost += p.cost;
             if (mercat && m.size() > 1) {
                 String d1 = m.lastKey(), d0 = m.lowerKey(d1); double canvi = p.n * (m.get(d1) * en(fx, d1) - m.get(d0) * en(fx, d0));
                 r.dia += canvi; r.anterior += ara - canvi; if (d1.compareTo(r.data) > 0) r.data = d1;
             }
         }
+        r.corba = corba(rec, dies, tots, divises);
         return r;
+    }
+    /** El guany de cada dia amb el que hi havia aleshores. Els fons que ja s'han venut o traspassat es valoren amb l'últim preu apuntat. */
+    private static String corba(JSONObject rec, TreeSet<String> dies, Map<String, TreeMap<String, Double>> tots, Map<String, TreeMap<String, Double>> divises) throws Exception {
+        StringBuilder b = new StringBuilder(); List<JSONObject> comissions = new ArrayList<>();
+        for (Iterator<String> it = rec.keys(); it.hasNext(); ) { String k = it.next(); if (k.startsWith("c:")) comissions.add(rec.getJSONObject(k)); }
+        for (String d : dies) {
+            double g = 0; Map<String, Posicio> h = posicions(rec, d); if (h.isEmpty()) continue;
+            for (Map.Entry<String, Posicio> e : h.entrySet()) {
+                Posicio p = e.getValue(); TreeMap<String, Double> m = tots.get(e.getKey()), fx = divises.get(e.getKey()); if (m == null) m = p.propis;
+                if (fx == null && !p.divisa.equals("EUR")) return "";
+                g += p.n * en(m, d) * (fx == null ? 1 : en(fx, d)) - p.cost;
+            }
+            for (JSONObject c : comissions) if (c.optString("d").compareTo(d) <= 0) g -= c.optDouble("eur", 0);
+            if (b.length() > 0) b.append(','); b.append(Math.round(g * 100) / 100.0);
+        }
+        return b.toString();
     }
     /** null si el codi ja no té dades. */
     static Dades baixa(String codi) throws Exception {

@@ -1,4 +1,4 @@
-import { replay, xirr, at, addDays, parseNum, parseEur, parseImport, sortTx, versus, rebalance, due, guessRegion, REGIONS, EPS } from './core.js';
+import { replay, xirr, at, addDays, parseNum, parseEur, parseImport, sortTx, versus, rebalance, due, isCrypto, guessRegion, REGIONS, EPS } from './core.js';
 import { db, cache, save, uid, backup, restore, combine, refresh, search, INDEXES, indexKey, indexName, terOf, inUse, hooks, needsBackup } from './store.js';
 import { fund, reset, prices, fxAt, quote, summary, history, backdate, guessed, atMarket, since } from './calc.js';
 import { pushState, enablePush, disablePush, testPush } from './push.js';
@@ -7,7 +7,7 @@ import { lineChart } from './chart.js';
 import { esc, money, eur0, num, signed, pct, date, dir } from './format.js';
 import { VERSION } from './config.js';
 import { $, $$, sheet, view, today, col, colorOf, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, stamp, seg, show, close, on, changed, erasing, term, say } from './ui.js';
-import { toolList, openTool, goalForm, accountForm } from './toolsui.js';
+import { toolList, openTool, goalForm, accountForm, accountList } from './toolsui.js';
 import { readXlsx, parseStatement, matchFund, navBefore, plan } from './statement.js';
 import { newAlerts } from './notify.js';
 import { guard, lockPanel } from './lock.js';
@@ -34,7 +34,7 @@ function draw() {
     + (db.ports.length ? '<button class="chip" data-newport aria-pressed="false">+ Cartera</button>' : '');
   $('#refresh').classList.toggle('spin', view.busy); $('#hide').setAttribute('aria-pressed', db.ui.hide);
   const W = db.ui.port === 'watch';
-  $('#add').hidden = !db.ports.length && !W; $('#add').textContent = W ? 'Segueix un fons' : 'Afegeix moviment';
+  $('#add').hidden = !db.ports.length && !W; $('#add').textContent = W ? 'Segueix un fons o cripto' : 'Afegeix moviment';
   if (W) return renderWatch();
   if (!db.ports.length) {
     main.innerHTML = `<div class="card empty"><h2>Comença la teva cartera</h2><p class="note">Crea'n una i afegeix-hi compres, o carrega una còpia que ja tinguis.</p>
@@ -59,7 +59,7 @@ function draw() {
       ${Math.abs(S.realized) > .005 ? `<div><div class="k">Guany ja cobrat</div><div class="v ${dir(S.realized)}">${sgn(S.realized)}</div></div>` : ''}
     </div></section>
   <div class="cols"><div><section class="card"><div class="row"><h2>Evolució</h2>${seg([['gain', 'Guany'], ['value', 'Valor'], ['index', 'Índex']], view.mode, 'mode', 'Què es mostra')}</div>
-    <div class="chart" id="chart"></div>
+    <p class="note" id="mchg" aria-live="polite" style="font-size:16px"></p><div class="chart" id="chart"></div>
     ${view.mode === 'value' ? '<div class="legend"><span><i style="background:var(--s1)"></i>Valor</span><span><i style="background:var(--ink2)"></i>Cost de compra</span></div>' : ''}
     <p class="note" id="dl" hidden>Cada punt és un dia que vas comprar o vendre. <span style="white-space:nowrap">Prem-lo</span> per veure'n l'import.</p>
     ${view.mode !== 'index' && txs.some(guessed) ? '<p class="note"><b>Estimació:</b> com si haguessis tingut tot aquest temps les participacions d\'ara. Amb les compres reals sortirà l\'evolució de debò.</p>' : ''}
@@ -67,7 +67,7 @@ function draw() {
     ${view.mode === 'index' ? `<label>Índex<select id="ix">${Object.entries(INDEXES).map(([k, n]) => `<option value="${k}" ${indexKey() === '_index:' + k ? 'selected' : ''}>${n}</option>`).join('')}${Object.entries(db.funds).filter(([, f]) => f.ccy === 'EUR').map(([k, f]) => `<option value="${esc(k)}" ${indexKey() === k ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>` : ''}
     <div class="row" style="margin-top:10px">${seg(Object.keys(RANGES).map(k => [k, k]), view.range, 'range', 'Període')}</div></section></div>
   <div><div class="tabs">${seg([['fons', 'Fons'], ['mov', 'Moviments'], ['ana', 'Anàlisi'], ['eines', 'Eines']], view.tab, 'tab', 'Secció')}</div>
-  <section class="card">${{ fons: () => fundList(S, open), mov: () => txList(txs), ana: () => analysis(S, open, txs), eines: toolList }[view.tab]()}</section></div></div>`;
+  <section class="card">${{ fons: () => fundList(S, open, txs) + (db.ui.port === 'all' || db.ports.length === 1 ? accountList(S.value) : ''), mov: () => txList(txs), ana: () => analysis(S, open, txs), eines: toolList }[view.tab]()}</section></div></div>`;
   drawMain(txs);
 }
 const change = (f, n) => { const s = prices(f), l = s.at(-1); if (!l || s.length < 2) return null; const p = n === 1 ? s.at(-2) : at(s, addDays(l[0], -n)); return p ? l[1] / p[1] - 1 : null; };
@@ -76,7 +76,7 @@ function renderWatch() {
   if (!w.length) { main.innerHTML = '<div class="card empty"><h2>Encara no segueixes cap fons</h2><p class="note">Afegeix-ne un per veure\'n l\'evolució sense haver-lo comprat.</p></div>'; return; }
   main.innerHTML = `<section class="card"><ul class="list">${w.map(f => { const l = prices(f).at(-1), c = (n, t) => { const v = change(f, n); return `<span>${t} <b class="${dir(v)}">${pct(v)}</b></span>`; };
     return `<li><button class="item" data-fund="${esc(f)}"><span class="n">${esc(fund(f).name)}</span><span class="r v">${l ? `${num(l[1], 4, 2)} ${esc(fund(f).ccy)}` : '–'}</span>
-      <span class="s chg">${c(1, 'Últim dia')}${c(30, '1 mes')}${c(182, '6 mesos')}${c(365, '1 any')}</span><span class="s wide">${stamp(f, l?.[0])}</span></button></li>`; }).join('')}</ul></section>`;
+      <span class="s chg">${c(1, 'Últim dia')}${c(31, '1 mes')}${c(183, '6 mesos')}${c(366, '1 any')}</span><span class="s wide">${stamp(f, l?.[0])}</span></button></li>`; }).join('')}</ul></section>`;
 }
 const indexPrices = () => cache[indexKey()]?.p;
 const sinceNote = txs => since(txs) ? ` Des del ${date(since(txs))}, quan comencen les dades.` : '';
@@ -88,24 +88,29 @@ function drawMain(txs) {
     const m = atMarket(txs), h = history(m, today()), idx = versus(summary(m, today()).flows, indexPrices(), h.map(p => p.d));
     if (!idx) { el.innerHTML = '<p class="note">Encara no hi ha dades de l\'índex per a aquestes dates.</p>'; return; }
     const pts = cut(h.map(p => ({ ...p, idx: idx.get(p.d) })), view.range);
+    const l = pts.at(-1), inv = summary(m, today()).invested; if (l) $('#mchg').innerHTML = `En total, tu <b class="${dir(l.gain)}">${sgn(l.gain)} · ${pct(l.gain / inv)}</b><br>${esc(indexName())} <b class="${dir(l.idx)}">${sgn(l.idx)} · ${pct(l.idx / inv)}</b>`;
     return lineChart(el, { pts, zero: true, axis: ax, label: `El teu guany comparat amb ${indexName()}`, lines: [{ key: 'gain', color: 'var(--s1)' }, { key: 'idx', color: 'var(--f2)' }],
       tip: p => `<b>${sgn(p.gain)}</b><br>${esc(indexName())} ${sgn(p.idx)}<br>${date(p.d)}` });
   }
   const gain = mode === 'gain', pts = cut(h, view.range), ds = pts.map(p => [p.d]), done = {};
   for (const t of txs) if (!t.open && t.t !== 'transfer' && ds.length && t.d >= ds[0][0]) { const d = at(ds, t.d)[0]; (done[d] ??= { buy: 0, sell: 0 })[t.t] += t.n * t.px * (t.fx || 1); }
+  // El període sencer coincideix amb el guany de dalt; els altres es comparen amb el que hi havia més el que s'hi ha posat.
+  if (pts.length > 1) { const a = pts[0], b = pts.at(-1), whole = pts.length === h.length, realized = Math.abs(summary(txs, today()).realized) > .005, put = pts.slice(1).reduce((s, p) => s + Math.max(0, p.flow), 0);
+    const g = b.gain - (whole ? 0 : a.gain), base = whole && !realized ? b.cost : (whole ? Math.max(0, a.flow) : a.value) + put; $('#mchg').innerHTML = `<b class="${dir(g)}">${sgn(g)} · ${pct(base ? g / base : null)}</b> des del ${date(a.d)}`; }
   const deals = d => ['buy', 'sell'].filter(k => done[d]?.[k]).map(k => `${TYPE[k]} ${eur(done[d][k])}<br>`).join('');
   $('#dl').hidden = !Object.keys(done).length;
   lineChart(el, { pts, marks: Object.keys(done), dot: 3, zero: gain, axis: ax, label: gain ? 'Guany al llarg del temps' : 'Valor i cost al llarg del temps',
     lines: gain ? [{ key: 'gain', color: 'var(--s1)', area: true }] : [{ key: 'value', color: 'var(--s1)', area: true }, { key: 'cost', color: 'var(--ink2)' }],
-    tip: p => `<b>${gain ? sgn(p.gain) : eur(p.value)}</b><br>${gain ? '' : `Cost ${eur(p.cost)}<br>`}${deals(p.d)}${date(p.d)}` });
+    tip: p => `<b>${gain ? sgn(p.gain) : eur(p.value)}</b><br>${gain && p.cost ? `${pct(p.gain / p.cost)} del cost<br>` : ''}${gain ? '' : `Cost ${eur(p.cost)}<br>`}${deals(p.d)}${date(p.d)}` });
 }
-function fundList(S, open) {
+function fundList(S, open, txs) {
+  const sold = {}; for (const p of new Set(txs.map(t => t.p))) for (const s of replay(txs.filter(t => t.p === p)).sales) sold[s.f] = (sold[s.f] || 0) + s.cost;
   const closed = Object.keys(S.funds).filter(f => S.funds[f].n <= EPS);
   return `<ul class="list">${open.map(f => { const x = S.funds[f]; return `<li><button class="item" data-fund="${esc(f)}">
     <span class="n">${esc(fund(f).name)}</span><span class="r v">${eur(x.value)}</span>
     <span class="s">${num(x.px, 4, 2)} ${esc(fund(f).ccy)}${x.dayPct == null ? '' : ` · <span class="${dir(x.dayPct)}">${pct(x.dayPct)} últim dia</span>`}</span><span class="r s ${dir(x.gain)}">${sgn(x.gain)}</span>
     <span class="s">${stamp(f, x.d)}</span><span class="r s ${dir(x.gain)}">${pct(x.gain / x.cost)}</span></button></li>`; }).join('')}
-    ${closed.map(f => `<li><button class="item" data-fund="${esc(f)}"><span class="n">${esc(fund(f).name)}</span><span class="r s ${dir(S.funds[f].realized)}">${sgn(S.funds[f].realized)}</span><span class="s">Posició tancada</span></button></li>`).join('')}</ul>`;
+    ${closed.map(f => `<li><button class="item" data-fund="${esc(f)}"><span class="n">${esc(fund(f).name)}</span><span class="r s ${dir(S.funds[f].realized)}">${sgn(S.funds[f].realized)}</span><span class="s">${sold[f] ? 'Posició tancada' : 'Traspassat a un altre fons'}</span>${sold[f] ? `<span class="r s ${dir(S.funds[f].realized)}">${pct(S.funds[f].realized / sold[f])}</span>` : ''}</button></li>`).join('')}</ul>`;
 }
 function txRow(t, single) {
   const f = fund(t.f), px = t.t === 'sell' || t.t === 'buy' ? quote(t.f, today()) : null, paid = t.n * t.px * (t.fx || 1), g = t.t === 'buy' ? t.n * px - paid - (t.fee || 0) : null;
@@ -140,7 +145,7 @@ function costForm(id) {
 const share = v => pct(v).replace('+', '');
 function split(rows, total) {
   return `<div class="stack">${rows.map(r => `<div style="flex:${r.v};background:${r.c}" title="${esc(r.n)}: ${share(r.v / total)}"></div>`).join('')}</div>
-  <ul class="list">${rows.map(r => `<li class="item" style="padding:7px 0"><span><span class="sw" style="background:${r.c}"></span>${esc(r.n)}</span><span class="r">${share(r.v / total)}</span></li>`).join('')}</ul>`;
+  <ul class="list">${rows.map(r => `<li class="item" style="padding:7px 0"><span><span class="sw" style="background:${r.c}"></span>${esc(r.n)}</span><span class="r">${eur(r.v)} · ${share(r.v / total)}</span></li>`).join('')}</ul>`;
 }
 function analysis(S, open, txs) {
   if (!open.length) return taxes();
@@ -153,7 +158,7 @@ function analysis(S, open, txs) {
   return `<div class="row"><h2>Repartiment</h2>${seg([['fund', 'Fons'], ['reg', 'Regió']], view.by || 'fund', 'by', 'Repartiment per')}</div>${split(rows, S.value)}
   ${targets(S)}
   <h2 class="sp">Guany per fons</h2>${open.map(f => { const g = S.funds[f].gain, w = Math.abs(g) / max * (neg ? 50 : 100), l = neg ? (g < 0 ? 50 - w : 50) : 0;
-    return `<div class="bar"><span>${esc(fund(f).name)}</span><span class="${dir(g)}">${sgn(g)}</span><div class="t"><div style="left:${l}%;width:${w}%;background:${g < 0 ? 'var(--f8)' : 'var(--s1)'};border-radius:${g < 0 ? '4px 0 0 4px' : '0 4px 4px 0'}"></div></div></div>`; }).join('')}
+    return `<div class="bar"><span>${esc(fund(f).name)}</span><span class="${dir(g)}">${sgn(g)} · ${pct(g / S.funds[f].cost)}</span><div class="t"><div style="left:${l}%;width:${w}%;background:${g < 0 ? 'var(--f8)' : 'var(--s1)'};border-radius:${g < 0 ? '4px 0 0 4px' : '0 4px 4px 0'}"></div></div></div>`; }).join('')}
   <h2 class="sp">Rendibilitat anual (${term('tir')})</h2>
   ${r == null || !long ? `<p class="note">${hasOpen ? 'Es podrà calcular quan hi hagi les compres amb la data real en lloc de la posició inicial.' : 'Es calcula a partir d\'un any d\'historial.'}</p>`
     : `<p class="mid ${dir(r)}">${pct(r)}</p><p class="note">Interès anual equivalent, tenint en compte quan vas posar cada import.${ri == null ? '' : ` Amb els mateixos diners a ${esc(indexName())} hauria estat ${pct(ri)}.`}${sinceNote(txs)}</p>`}
@@ -174,9 +179,24 @@ function taxes() {
   const pens = new Set(db.ports.filter(p => p.pension).map(p => p.id)), sales = replay(db.txs.filter(t => !pens.has(t.p))).sales, years = {};
   for (const s of sales) (years[s.d.slice(0, 4)] ??= []).push(s);
   return `<h2 class="sp">Plusvàlues per a la renda</h2>${sales.length ? Object.keys(years).sort().reverse().map(y => { const g = years[y].reduce((a, s) => a + s.gain, 0);
-    return `<div class="row" style="margin-top:12px"><b>${y}</b><b class="${dir(g)}">${sgn(g)}</b></div><ul class="list">${years[y].map(s => `<li class="item" style="padding:8px 0"><span>${esc(fund(s.f).name)}</span><span class="r ${dir(s.gain)}">${sgn(s.gain)}</span><span class="s">${date(s.d)} · transmissió ${eur(s.got)} · adquisició ${eur(s.cost)}</span></li>`).join('')}</ul>`; }).join('')
+    return `<div class="row" style="margin-top:12px"><b>${y}</b><b class="${dir(g)}">${sgn(g)}</b></div><ul class="list">${years[y].map(s => `<li class="item" style="padding:8px 0"><span>${esc(fund(s.f).name)}</span><span class="r ${dir(s.gain)}">${sgn(s.gain)}${s.cost ? ` · ${pct(s.gain / s.cost)}` : ''}</span><span class="s">${date(s.d)} · transmissió ${eur(s.got)} · adquisició ${eur(s.cost)}</span></li>`).join('')}</ul>`; }).join('')
     + '<p class="note">De totes les carteres, amb el mètode FIFO. Els traspassos entre fons no hi compten. És una ajuda: contrasta-ho amb les dades fiscals.</p>' : '<p class="note">Encara no has fet cap retirada. Els traspassos entre fons no tributen.</p>'}`;
 }
+
+/* ---------- Lliscar de costat per canviar de cartera ---------- */
+let swipe = null;
+main.addEventListener('touchstart', e => {
+  const t = e.touches[0], x = t.clientX;
+  // Els gràfics i els camps tenen el seu propi gest, i les vores són el botó enrere d'Android.
+  swipe = e.touches.length > 1 || x < 24 || x > innerWidth - 24 || e.target.closest('.chart,input,select,textarea,.scroll') ? null : { x, y: t.clientY, at: Date.now() };
+}, { passive: true });
+main.addEventListener('touchend', e => {
+  if (!swipe) return; const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y, quick = Date.now() - swipe.at < 700; swipe = null;
+  if (!quick || Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+  const ids = $$('#ports [data-port]').map(b => b.dataset.port), next = ids[ids.indexOf(db.ui.port) + (dx < 0 ? 1 : -1)]; if (!next) return;
+  db.ui.port = next; save(); render(); $('#ports [aria-pressed=true]').scrollIntoView({ inline: 'center', block: 'nearest' });
+  if (!matchMedia('(prefers-reduced-motion:reduce)').matches) main.animate([{ transform: `translateX(${dx < 0 ? 40 : -40}px)`, opacity: .3 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
+}, { passive: true });
 
 /* ---------- Finestres ---------- */
 sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closest('[data-close]')) close(); });
@@ -191,7 +211,7 @@ function fundSheet(id) {
     <div><div class="k">Valor</div><div class="v">${eur(x.value)}</div></div><div><div class="k">Guany</div><div class="v ${dir(x.gain)}">${sgn(x.gain)} · ${pct(x.cost ? x.gain / x.cost : null)}</div></div>
     <div><div class="k">Participacions</div><div class="v">${qty(x.n)}</div></div><div><div class="k">Preu mitjà</div><div class="v">${x.n > EPS ? eur(x.cost / x.n) : '–'}</div></div></div>
     <p class="note">${stamp(id, prices(id).at(-1)?.[0])}</p>
-    <div class="chart" id="fchart"></div><div id="frange" style="margin:10px 0 14px"></div>
+    <p class="note" id="fchg" aria-live="polite" style="font-size:16px"></p><div class="chart" id="fchart"></div><div id="frange" style="margin:10px 0 14px"></div>
     ${txs.length ? `<h2>Moviments</h2><ul class="list">${sortTx(txs).reverse().map(t => txRow(t, true)).join('')}</ul>` : ''}
     <details ${f.above || f.below ? 'open' : ''}><summary>Alerta de preu</summary><form id="al"><div class="two"><label>Si puja fins a (${esc(f.ccy)})<input name="a" inputmode="decimal" autocomplete="off" value="${plainNum(f.above)}"></label><label>Si baixa fins a (${esc(f.ccy)})<input name="b" inputmode="decimal" autocomplete="off" value="${plainNum(f.below)}"></label></div>
       <p class="note">Es comprova amb cada avís i en obrir l'app. Per rebre-la al mòbil has de tenir els avisos activats a Configuració.</p><div class="acts"><button class="btn">Desa l'alerta</button></div></form></details>
@@ -199,17 +219,19 @@ function fundSheet(id) {
   const draw = () => {
     $('#frange').innerHTML = seg(Object.keys(RANGES).map(k => [k, k]), r, 'fr', 'Període');
     const pts = cut(prices(id).map(([d, v]) => ({ d, v })), r);
+    const chg = pts.length > 1 ? pts.at(-1).v / pts[0].v - 1 : null, line = colorOf(id) === 'var(--other)' ? 'var(--s1)' : colorOf(id);
+    $('#fchg').innerHTML = chg == null ? '' : `<b class="${dir(chg)}">${pct(chg)}</b> des del ${date(pts[0].d)}`;
     const rates = x.n > EPS ? x.cost / x.n / fxAt(f.ccy, today()) : 0;
     const ds = pts.map(p => p.d), marks = txs.filter(t => t.d >= (ds[0] || '9')).map(t => at(ds.map(d => [d]), t.d)?.[0]).filter(Boolean);
-    lineChart($('#fchart'), { pts, lines: [{ key: 'v', color: colorOf(id), area: true }], marks, ref: rates && !db.ui.hide ? { v: rates, label: `Preu mitjà ${num(rates, 3)}` } : null,
-      axis: v => num(v, 2), label: `Valor liquidatiu de ${f.name}`, tip: p => `<b>${num(p.v, 4)} ${esc(f.ccy)}</b><br>${date(p.d)}` });
+    lineChart($('#fchart'), { pts, lines: [{ key: 'v', color: line, area: true }], marks, ref: rates && !db.ui.hide ? { v: rates, label: `Preu mitjà ${num(rates, 3)}` } : null,
+      axis: v => num(v, 2), label: `Valor liquidatiu de ${f.name}`, tip: p => `<b>${num(p.v, 4)} ${esc(f.ccy)}</b><br>${pct(p.v / pts[0].v - 1)}<br>${date(p.d)}` });
     $$('[data-fr]').forEach(b => b.onclick = () => { r = b.dataset.fr; draw(); });
   };
   $('#al').onsubmit = e => { e.preventDefault(); for (const [k, n] of [['above', 'a'], ['below', 'b']]) { const v = parseNum(e.target.elements[n].value); if (v > 0) f[k] = v; else delete f[k]; } save(); toast(f.above || f.below ? 'Alerta desada' : 'Sense alerta'); };
   $('#wt').onclick = () => { f.watch = !f.watch; if (!f.watch && !inUse(id)) { delete db.funds[id]; delete cache[id]; } changed(f.watch ? 'Afegit a seguiment' : 'Ja no el segueixes'); update(true); };
   draw();
 }
-function watchNew() { fundForm(null, id => { db.funds[id].watch = true; changed('Afegit a seguiment'); }, 'Segueix un fons'); }
+function watchNew() { fundForm(null, id => { db.funds[id].watch = true; changed('Afegit a seguiment'); }, 'Segueix un fons o cripto'); }
 
 /** Les compres d'aquesta cartera porten el valor del dia hàbil anterior? */
 const prevDay = id => db.ports.find(p => p.id === id)?.prev !== false;
@@ -219,7 +241,7 @@ function txSheet(tx, preFund) {
   const isNew = !tx, t = tx || { t: 'buy', d: today(), f: preFund, p: realPort() };
   const funds = Object.entries(db.funds), opts = sel => funds.map(([id, f]) => `<option value="${esc(id)}" ${id === sel ? 'selected' : ''}>${esc(f.name)}</option>`).join('');
   if (!funds.length) return fundForm(null, id => txSheet(null, id));
-  const v = n => n == null ? '' : String(+(+n).toFixed(6)).replace('.', ',');
+  const v = n => n == null ? '' : String(+(+n).toFixed(8)).replace('.', ',');
   show(isNew ? 'Nou moviment' : 'Edita el moviment', `<form id="tf">
     ${seg(Object.entries(TYPE), t.t, 'tt', 'Tipus')}
     <label>Cartera<select name="p">${db.ports.map(p => `<option value="${esc(p.id)}" ${p.id === t.p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
@@ -242,14 +264,14 @@ function txSheet(tx, preFund) {
     $('#to').hidden = type !== 'transfer'; $('.nt').hidden = type === 'transfer'; $('#lf').textContent = type === 'transfer' ? 'Des del fons' : 'Fons';
     // Proposa el valor liquidatiu d'aquell dia si el tenim.
     const near = (id, d) => { const p = at(cache[id]?.p || [], d); return p && Date.parse(d) - Date.parse(p[0]) < 6 * 864e5 ? p : null; };
-    const prev = type === 'buy' && prevDay(F.p.value), q = prev ? navBefore(cache[F.f.value]?.p || [], F.d.value) : near(F.f.value, F.d.value);
+    const prev = type === 'buy' && prevDay(F.p.value) && !isCrypto(f), q = prev ? navBefore(cache[F.f.value]?.p || [], F.d.value) : near(F.f.value, F.d.value);
     if (!touchedPx) { F.px.value = q ? v(q[1]) : ''; total('px'); }
     if (!touchedFx && f.ccy !== 'EUR') F.fx.value = v(fxAt(f.ccy, F.d.value));
     $('#hint').textContent = q ? `Valor liquidatiu del ${date(q[0])}: ${num(q[1], 4)} ${f.ccy}${prev ? '. És el del dia hàbil anterior, el que aplica MyInvestor.' : ''}` : prev && cache[F.f.value]?.p?.length && F.d.value ? 'El valor del dia hàbil anterior encara no s\'ha publicat. Escriu-lo tu o torna-hi demà.' : '';
     if (type === 'transfer' && isNew && !F.tpx.dataset.t) { const z = near(F.tf.value, F.d.value); F.tpx.value = z ? v(z[1]) : ''; }
   };
   const total = who => { const n = parseNum(F.n.value), px = parseNum(F.px.value), s = parseEur(F.tot.value);
-    if (who !== 'px') by = who; if (by === 'tot') { if (px > 0 && s > 0) F.n.value = v((s / px).toFixed(4)); } else if (n > 0 && px > 0) F.tot.value = v((n * px).toFixed(2)); };
+    if (who !== 'px') by = who; if (by === 'tot') { if (px > 0 && s > 0) F.n.value = v((s / px).toFixed(isCrypto(fund(F.f.value)) ? 8 : 4)); } else if (n > 0 && px > 0) F.tot.value = v((n * px).toFixed(2)); };
   $$('[data-tt]').forEach(b => b.onclick = () => { type = b.dataset.tt; sync(); });
   F.n.oninput = () => total('n'); F.px.oninput = () => { touchedPx = true; total('px'); }; F.tot.oninput = () => total('tot'); F.fx.oninput = () => touchedFx = true; F.tpx.oninput = () => F.tpx.dataset.t = 1;
   F.f.onchange = () => F.f.value === '+' ? fundForm(null, id => txSheet(null, id)) : sync(); F.d.onchange = sync; F.p.onchange = sync; F.tf.onchange = sync;
@@ -276,7 +298,7 @@ function txSheet(tx, preFund) {
 
 function fundForm(id, done, title) {
   const f = id ? fund(id) : { name: '', isin: '', symbol: '', ccy: 'EUR' };
-  show(id ? 'Edita el fons' : title || 'Fons nou', `${id ? '' : `<form id="sf"><label>Busca per nom, ISIN o codi Morningstar<input name="q" autocomplete="off" required minlength="3"></label><div class="acts" style="margin-top:10px"><button class="btn p">Busca</button></div></form><ul class="list" id="res" aria-live="polite"></ul><h2 style="margin-top:22px">O escriu-lo tu</h2>`}
+  show(id ? 'Edita el fons' : title || 'Fons nou', `${id ? '' : `<form id="sf"><label>Busca un fons, ETF, acció o criptomoneda<input name="q" autocomplete="off" required minlength="3"></label><div class="acts" style="margin-top:10px"><button class="btn p">Busca</button></div></form><ul class="list" id="res" aria-live="polite"></ul><h2 style="margin-top:22px">O escriu-lo tu</h2>`}
     <form id="ff"><label>Nom<input name="name" value="${esc(f.name)}" required></label>
     <div class="two"><label>ISIN<input name="isin" value="${esc(f.isin)}" autocapitalize="characters"></label><label>Codi Morningstar (0P…)<input name="symbol" value="${esc(f.symbol)}" autocapitalize="characters"></label></div>
     <label>Regió<select name="region">${REGIONS.map(r => `<option ${r === (f.region || guessRegion(f.name)) ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
@@ -290,7 +312,7 @@ function fundForm(id, done, title) {
     try {
       const { results } = await search(e.target.elements.q.value.trim());
       ul.innerHTML = results.map((r, i) => `<li><button class="item" data-i="${i}"><span class="n">${esc(r.name)}</span><span class="r s">${esc(r.currency || '')}</span><span class="s">${esc(r.isin || r.symbol)}</span></button></li>`).join('') || '<li class="note">No s\'ha trobat cap fons. Prova amb l\'ISIN o escriu-lo a sota.</li>';
-      $$('[data-i]', ul).forEach(b => b.onclick = () => { const r = results[b.dataset.i]; const k = add({ name: r.name, isin: r.isin || '', symbol: r.symbol || '', ccy: r.currency || 'EUR' }); done(k); update(true); });
+      $$('[data-i]', ul).forEach(b => b.onclick = () => { const r = results[b.dataset.i]; const k = add({ name: r.name, isin: r.isin || '', symbol: r.symbol || '', ccy: r.currency || 'EUR', ...(isCrypto(r) && { region: 'Cripto' }) }); done(k); update(true); });
     } catch { ul.innerHTML = '<li class="note">La cerca no respon ara mateix. Pots escriure el fons a sota.</li>'; }
   };
   $('#ff').onsubmit = e => {
@@ -494,9 +516,9 @@ function autoTx() {
     const sum = Object.values(w).reduce((a, b) => a + b, 0), list = Object.entries(w).filter(([, x]) => x > 0).map(([f, x]) => ({ f, part: x / sum, q: cache[f]?.p?.find(q => q[0] >= d) }));
     if (!list.length || list.some(x => !x.q || !db.funds[x.f])) break;
     for (const { f, part, q: day } of list) {
-      const q = [day[0], ((prevDay(r.p) && navBefore(cache[f].p, day[0])) || day)[1]];
+      const q = [day[0], ((prevDay(r.p) && !isCrypto(fund(f)) && navBefore(cache[f].p, day[0])) || day)[1]];
       const id = `a-${r.id}-${d.slice(0, 7)}-${f}`; if (db.txs.some(t => t.id === id)) continue;
-      const fx = fxAt(fund(f).ccy, q[0]), t = { id, p: r.p, f, d: q[0], t: 'buy', n: +(r.eur * part / fx / q[1]).toFixed(4), px: q[1], auto: true }; if (fx !== 1) t.fx = fx;
+      const fx = fxAt(fund(f).ccy, q[0]), t = { id, p: r.p, f, d: q[0], t: 'buy', n: +(r.eur * part / fx / q[1]).toFixed(isCrypto(fund(f)) ? 8 : 4), px: q[1], auto: true }; if (fx !== 1) t.fx = fx;
       db.txs.push(t); n++;
     }
     r.last = d;

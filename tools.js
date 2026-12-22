@@ -2,6 +2,15 @@
 import { at, addDays, parseNum, replay, EPS } from './core.js';
 const dayNum = d => Date.parse(d) / 864e5;
 
+/** Creixement anual net d'un compte a interès fix. TIN: es cobra cada mes. Amb retenció, cada pagament entra amb un 19 % menys. */
+export const WITHHELD = .19;
+export function netRate(pc, how, held) { const r = pc / 100, m = how === 'TIN' ? r / 12 : (1 + r) ** (1 / 12) - 1; return (1 + m * (held ? 1 - WITHHELD : 1)) ** 12 - 1; }
+const grown = ([d, v, e], to) => v * (1 + (e || 0)) ** (Math.max(0, Date.parse(to) - Date.parse(d)) / 864e5 / 365);
+/** Saldo d'un compte un dia: l'últim que vas posar ([data, import, creixement anual]) més els interessos des de llavors. */
+export function balanceAt(bal, d) { const b = at(bal, d); return b ? grown(b, d) : 0; }
+/** Interessos acumulats fins a un dia, sumant cada tram entre saldos. */
+export const interest = (bal, d) => bal.reduce((s, b, i) => b[0] > d ? s : s + grown(b, bal[i + 1]?.[0] < d ? bal[i + 1][0] : d) - b[1], 0);
+
 /** Índex de rendiment (base 100) descomptant aportacions i retirades. */
 export function growth(pts) {
   let v = 100, prev = null; const out = [];

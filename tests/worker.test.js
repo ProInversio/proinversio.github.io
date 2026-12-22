@@ -34,3 +34,10 @@ test('fitxa: comissió i empreses', () => {
   assert.equal(parseTer('<th>Ongoing charge</th><td>0.16%</td>'), .16);
   assert.deepEqual(parseTop('<th>Company</th></thead><tr><td class="mod-ui-table__cell--text"><a href="x">A &amp; B</a><br/><span>A</span></td><td><span>+1%</span></td><td>8.16%</td><td></td></tr><tr><td class="mod-ui-table__cell--text">C<br/></td><td>--</td><td>2.00%</td></tr></table>'), [['A & B', 8.16], ['C', 2]]);
 });
+
+test('cerca de criptomonedes, en euros', async t => {
+  const now = Math.floor(Date.now() / 1000), json = o => new Response(JSON.stringify(o));
+  t.mock.method(globalThis, 'fetch', async u => String(u).includes('finance/search') ? json({ quotes: [{ symbol: 'BTC-USD', quoteType: 'CRYPTOCURRENCY' }, { symbol: 'BTC-EUR', quoteType: 'CRYPTOCURRENCY' }] })
+    : String(u).includes('/chart/BTC-EUR') ? json({ chart: { result: [{ meta: { currency: 'EUR', shortName: 'Bitcoin EUR' }, timestamp: [now], indicators: { quote: [{ close: [50000] }] } }] } }) : json({}));
+  assert.deepEqual((await handle(new URL('https://w/search?q=bitcoin')))[1].results, [{ symbol: 'BTC-EUR', isin: '', name: 'Bitcoin', currency: 'EUR' }]);
+});

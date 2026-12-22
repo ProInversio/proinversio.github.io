@@ -12,7 +12,7 @@ export const colorOf = id => col(Object.keys(db.funds).indexOf(id));
 const secret = h => db.ui.hide ? '•••• €' : h;
 export const eur = v => secret(money(v)), sgn = v => secret(signed(v));
 /** Participacions: amb el preu al costat permetrien calcular l'import. */
-export const qty = v => db.ui.hide ? '••••' : num(v);
+export const qty = v => db.ui.hide ? '••••' : num(v, v && Math.abs(v) < 1 ? 8 : 4);
 export const RANGES = { '1S': 7, '1M': 31, '6M': 183, '1A': 366, 'Max': 1e5 };
 export const TYPE = { buy: 'Compra', sell: 'Venda', transfer: 'Traspàs' };
 export const mine = () => db.txs.filter(t => db.ui.port === 'all' || db.ui.port === 'watch' || t.p === db.ui.port);

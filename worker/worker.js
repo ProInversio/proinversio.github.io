@@ -81,11 +81,17 @@ export async function handle(url) {
     const funds = f.slice(0, 12).map(x => ({ symbol: '', isin: x.isin, name: x.name, currency: x.currency }));
     // De Yahoo, els ETF, accions i índexs; i els fons només si l'FT no en té cap (plans de pensions, per exemple).
     const more = y.filter(x => ['ETF', 'EQUITY', 'INDEX', ...(funds.length ? [] : ['MUTUALFUND'])].includes(x.quoteType)).slice(0, 6);
+    // Les criptomonedes, en euros: Yahoo sovint només proposa la parella en dòlars.
+    const coins = [...new Set(y.filter(x => x.quoteType === 'CRYPTOCURRENCY').map(x => x.symbol.replace(/-[A-Z]+$/, '')))].slice(0, 3);
+    const crypto = await Promise.all(coins.map(async c => {
+      const r = await yahooChart(c + '-EUR', new Date(Date.now() - 15 * 864e5).toISOString().slice(0, 10)).catch(() => null);
+      return r?.prices.length ? { symbol: c + '-EUR', isin: '', name: (r.name || c).replace(/ EUR$/, ''), currency: r.currency } : null;
+    }));
     const extra = await Promise.all(more.map(async x => {
       const c = await yahooChart(x.symbol, new Date(Date.now() - 15 * 864e5).toISOString().slice(0, 10)).catch(() => ({}));
       return { symbol: x.symbol.replace(/^(0P\w{8})\.F$/, '$1'), isin: '', name: x.longname || x.shortname || x.symbol, currency: c.currency || '' };
     }));
-    const results = [...funds, ...extra.filter(x => x.currency)];
+    const results = [...crypto.filter(Boolean), ...funds, ...extra.filter(x => x.currency)];
     return [200, { results }];
   }
   if (url.pathname === '/prices') {

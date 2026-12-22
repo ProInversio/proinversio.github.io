@@ -192,9 +192,10 @@ export function due(rule, today) {
     if (++m > 12) { m = 1; y++; }
   }
 }
-export const REGIONS = ['Estats Units', 'Europa', 'Japó', 'Pacífic', 'Emergents', 'Global', 'Altres'];
+export const REGIONS = ['Estats Units', 'Europa', 'Japó', 'Pacífic', 'Emergents', 'Global', 'Altres', 'Cripto'];
+export const isCrypto = f => /^[A-Z0-9]+-(EUR|USD)$/.test(f?.symbol || '');
 export function guessRegion(n) {
-  for (const [re, r] of [[/emerg/i, 2 + 2], [/pac[ií]fic/i, 3], [/japan|jap[oó]/i, 2], [/world|global|acwi|mund/i, 5], [/euro(pe|pa|zone|zona| ?stoxx)|emu\b/i, 1], [/\bu\.?s\.?\b|s&p|500|usa|america/i, 0]]) if (re.test(n)) return REGIONS[r];
+  for (const [re, r] of [[/bitcoin|ethereum|cr[iy]pto/i, 7], [/emerg/i, 2 + 2], [/pac[ií]fic/i, 3], [/japan|jap[oó]/i, 2], [/world|global|acwi|mund/i, 5], [/euro(pe|pa|zone|zona| ?stoxx)|emu\b/i, 1], [/\bu\.?s\.?\b|s&p|500|usa|america/i, 0]]) if (re.test(n)) return REGIONS[r];
   return 'Altres';
 }
 

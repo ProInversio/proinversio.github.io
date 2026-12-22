@@ -28,3 +28,10 @@ test('un màxim no es repeteix abans de 30 dies', () => {
 });
 test('empreses repetides se sumen', () => { const h = T.holdings([{ value: 50, top: [['Alphabet Inc.', 4], ['Alphabet Inc Class C', 2], ['Apple Inc.', 5]] }, { value: 50, top: [['Apple Inc', 5]] }]); near(h[0].w, .05); near(h[1].w, .03); assert.equal(h.length, 2); });
 test('aportació extra mensual', () => { const r = T.extraMonthly([['2026-01-01', 100], ['2026-01-20', 105], ['2026-02-01', 110]], 50); near(r.put, 100); near(r.val, 105); });
+
+test('compte a interès fix', () => {
+  near(T.netRate(3, 'TAE', false), .03, 1e-9); near(T.netRate(3, 'TIN', false), (1 + .03 / 12) ** 12 - 1, 1e-9); assert.ok(T.netRate(3, 'TAE', true) < .0245 && T.netRate(3, 'TAE', true) > .0242);
+  const bal = [['2025-01-01', 1000, .02], ['2026-01-01', 2000, .03]];
+  near(T.balanceAt(bal, '2025-12-31'), 1000 * 1.02 ** (364 / 365), 1e-6); near(T.balanceAt(bal, '2027-01-01'), 2060, 1e-6); assert.equal(T.balanceAt(bal, '2024-12-31'), 0); assert.equal(T.balanceAt([['2025-01-01', 500]], '2026-01-01'), 500);
+  near(T.interest(bal, '2027-01-01'), 80, 1e-6); assert.equal(T.interest(bal, '2024-01-01'), 0);
+});

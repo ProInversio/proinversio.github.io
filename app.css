@@ -103,3 +103,4 @@ a.btn{display:inline-flex;align-items:center;color:inherit;text-decoration:none}
 main>.card+.card{margin-top:12px}[id^=sec-]{scroll-margin-top:12px}
 .item .s.up{color:var(--up)}.item .s.down{color:var(--down)}
 .day{padding:2px 0 8px;border-bottom:1px solid var(--line)}
+.plain small{display:block;font-size:13px;font-weight:500}.plain th small{color:var(--ink2)}.plain th b{font-weight:600;color:var(--ink)}

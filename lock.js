@@ -12,13 +12,15 @@ export async function setLock() {
 }
 const check = () => navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: [{ type: 'public-key', id: un(localStorage.getItem(K)), transports: ['internal'] }], userVerification: 'required', timeout: 60000 } });
 export async function dropLock() { await check(); localStorage.removeItem(K); }
-let open = null;
+let open = null, waiting = [];
+/** Espera que es desbloquegi l'app, si ho està. */
+export const unlocked = () => open ? new Promise(r => waiting.push(r)) : Promise.resolve();
 /** Tapa l'app fins que es desbloqueja. */
 export function guard() {
   if (!locked() || open) return; sheet.close();
   open = document.createElement('div'); open.id = 'lock'; open.innerHTML = `<h1>ProInversió</h1><button class="btn p" id="lo">Desbloqueja</button><p class="note" id="lm" role="alert"></p><button class="btn" id="lw">No puc desbloquejar-la</button>`;
   document.body.append(open); document.body.classList.add('locked');
-  const go = async () => { try { await check(); open.remove(); open = null; document.body.classList.remove('locked'); } catch { const m = $('#lm'); if (m) m.textContent = 'No s\'ha pogut comprovar. Torna-ho a provar.'; } };
+  const go = async () => { try { await check(); open.remove(); open = null; document.body.classList.remove('locked'); waiting.splice(0).forEach(r => r()); } catch { const m = $('#lm'); if (m) m.textContent = 'No s\'ha pogut comprovar. Torna-ho a provar.'; } };
   $('#lo').onclick = go; go();
   $('#lw').onclick = async e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = 'Esborra les dades d\'aquest dispositiu'; $('#lm').textContent = 'L\'única sortida és esborrar les dades d\'aquí i començar de nou. Si tens una còpia o la sincronització en un altre dispositiu, les podràs recuperar. No es pot desfer.'; return; }
     for (const k of Object.keys(localStorage)) if (k.startsWith('proinvest:')) localStorage.removeItem(k); await caches.delete(MIRROR); location.reload(); };

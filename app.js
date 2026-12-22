@@ -1,5 +1,5 @@
 import { replay, xirr, at, addDays, parseNum, parseEur, parseImport, sortTx, versus, rebalance, due, isCrypto, guessRegion, REGIONS, EPS } from './core.js';
-import { db, cache, save, uid, backup, restore, combine, refresh, search, INDEXES, indexKey, indexName, terOf, inUse, hooks, needsBackup, HOUSE } from './store.js';
+import { db, cache, save, uid, backup, restore, combine, MIRROR, refresh, search, INDEXES, indexKey, indexName, terOf, inUse, hooks, needsBackup, HOUSE } from './store.js';
 import { fund, reset, prices, fxAt, quote, summary, history, backdate, guessed, atMarket, since } from './calc.js';
 import { pushState, enablePush, disablePush, testPush } from './push.js';
 import { sync, join, newCode, validCode } from './sync.js';
@@ -10,7 +10,7 @@ import { $, $$, sheet, view, today, col, colorOf, eur, sgn, qty, RANGES, TYPE, m
 import { toolList, openTool, goalForm, accountForm, cashSheet, renderAccounts, loanForm, cash, homes, debt } from './toolsui.js';
 import { readXlsx, parseStatement, matchFund, navBefore, plan } from './statement.js';
 import { newAlerts } from './notify.js';
-import { guard, lockPanel } from './lock.js';
+import { guard, lockPanel, unlocked } from './lock.js';
 import { readShot, shotRows, loanAt } from './tools.js';
 
 const main = $('#main'), loanLeft = l => loanAt(l, today());
@@ -368,7 +368,7 @@ function portForm(id) {
 
 function importSheet() {
   const pid = realPort();
-  show('Importa moviments', `<h2>Extracte de MyInvestor</h2><p class="note">Descarrega els moviments del compte en Excel i tria el fitxer aquí. Hi trobaré les compres i les comissions, i no repetiré les que ja tens.</p>
+  show('Importa moviments', `<h2>Extracte de MyInvestor</h2><p class="note">Descarrega els moviments del compte en Excel i tria el fitxer aquí, o comparteix-lo directament amb ProInversió. Hi trobaré les compres i les comissions, i no repetiré les que ja tens.</p>
     <label>Fitxer Excel (.xlsx)<input type="file" id="xl" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label><p class="err" id="ie" role="alert" hidden></p>
     <h2 class="sp">Des d'Investing</h2><p class="note">Obre la pestanya Transactions a l'ordinador, selecciona tota la taula, copia-la i enganxa-la aquí. També serveix un fitxer CSV.</p>
     <label>Cartera<select id="ip">${db.ports.map(p => `<option value="${esc(p.id)}" ${p.id === pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
@@ -405,6 +405,19 @@ function importSheet() {
   $('#it').oninput = look; $('#ip').onchange = look; $('#if').onchange = async e => { $('#it').value = await e.target.files[0].text(); look(); };
 }
 
+/** Obre l'extracte que arriba des del menú Comparteix d'Android. */
+async function openShared() {
+  if (!new URLSearchParams(location.search).has('compartit')) return;
+  window.history.replaceState(window.history.state, '', location.pathname); await unlocked();
+  const title = 'Extracte de MyInvestor', say = t => show(title, `<p>${esc(t)}</p><div class="acts"><button class="btn p" ${db.ports.length ? 'data-import>Tria el fitxer' : 'data-newport>Crea una cartera'}</button></div>`);
+  show(title, '<p class="note">Llegint el fitxer…</p>');
+  try {
+    const c = await caches.open(MIRROR), r = await c.match('/compartit'); await c.delete('/compartit');
+    if (!db.ports.length) return say('Primer has de crear una cartera. Després torna a compartir l\'extracte.');
+    if (!r) return say('El fitxer no ha arribat. Torna-ho a provar o tria\'l des d\'aquí.');
+    await statementSheet(parseStatement(await readXlsx(await r.arrayBuffer())));
+  } catch (e) { say(e.message || 'No s\'ha pogut llegir el fitxer.'); }
+}
 /** Ensenya què s'apuntarà d'un extracte abans de desar res. */
 async function statementSheet(st) {
   const names = {}; for (const o of st.ops) { const x = names[o.name] ??= { n: 0, eur: 0, f: matchFund(o.name, db.funds) }; x.n++; x.eur += o.eur; }
@@ -566,6 +579,7 @@ function syncPanel() {
 }
 const pull = async () => { if (db.sync && !sheet.open) try { if (await sync()) { render(); update(true); } } catch { /* es tornarà a provar */ } };
 async function joinFromLink() {
+  await unlocked();
   if (location.hash === '#giny') { window.history.replaceState(null, '', location.pathname); return toast('Primer has d\'instal·lar el giny'); }
   const c = location.hash.match(/^#sync=(.+)$/)?.[1]; if (!c) return; window.history.replaceState(null, '', location.pathname);
   if (!validCode(c)) return toast('L\'enllaç de sincronització no és correcte');
@@ -611,7 +625,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { up
 addEventListener('hashchange', joinFromLink);
 // Treu l'ampliació que hagi pogut quedar d'abans.
 if (matchMedia('(display-mode: standalone)').matches) $('meta[name=viewport]').content += ',maximum-scale=1';
-guard(); render(); update().then(pull); joinFromLink(); navigator.storage?.persist?.();
+guard(); render(); update().then(pull); joinFromLink(); openShared(); navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) {
   const sw = navigator.serviceWorker, had = !!sw.controller; let fresh = false;
   const swap = () => { if (fresh && !sheet.open && !document.activeElement?.matches('input,textarea')) location.reload(); };

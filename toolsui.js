@@ -13,7 +13,7 @@ const data = () => { const txs = mine(), S = summary(txs, today()), h = history(
 const EST = '<p class="note"><b>Estimació:</b> com si haguessis tingut l\'últim any les participacions d\'ara. Amb les compres reals sortirà l\'evolució de debò.</p>';
 const NEED = '<p class="note">Per calcular-ho calen les dates reals de les teves compres. Importa-les des de Moviments.</p>';
 const kv = rows => `<ul class="list">${rows.filter(Boolean).map(([k, v, s, c]) => `<li class="item"><span class="n">${k}</span><span class="r v ${c || ''}">${v}</span>${s ? `<span class="s wide">${s}</span>` : ''}</li>`).join('')}</ul>`;
-const field = (name, label, val, extra = '') => `<label>${label}<input name="${name}" inputmode="decimal" autocomplete="off" value="${v2(val)}" ${extra}></label>`;
+const field = (name, label, val, extra = '') => `<label>${label}<input ${label.includes('(€)') ? 'class="sec" ' : ''}name="${name}" inputmode="decimal" autocomplete="off" value="${v2(val)}" ${extra}></label>`;
 const read = (F, k, d = 0) => { const v = parseEur(F[k].value); return isNaN(v) ? d : v; };
 /** Formulari que recalcula mentre s'escriu. */
 function live(form, out) { const F = $(form).elements, go = () => out(F); $(form).oninput = go; $(form).onsubmit = e => e.preventDefault(); go(); }

@@ -6,3 +6,12 @@ test('les comissions del compte es resten del guany', () => {
   const S = summary(db.txs, '2026-01-14'), M = summary(atMarket(db.txs), '2026-01-14'); assert.equal(S.fees, 2); assert.equal(S.gain, 28); assert.equal(M.gain, 8); assert.equal(M.invested, 102);
   const h = history(db.txs, '2026-01-14'); assert.equal(h.at(-1).gain, 28); assert.equal(h.find(p => p.d === '2026-01-09').gain, 20); assert.equal(h.find(p => p.d === '2026-01-12').flow, 2);
 });
+test('una compra al preu de l\'últim valor no suma guany de l\'últim dia', () => {
+  const t = (id, d, n, px, x) => ({ id, p: 'q', f: 'B', d, t: 'buy', n, px, ...x }), day = l => { reset(); return summary(l, '2026-02-10').day; };
+  db.ports.push({ id: 'q', name: 'Q' }); db.funds.B = { name: 'B', ccy: 'EUR' }; cache.B = { p: [['2026-02-02', 9], ['2026-02-05', 10], ['2026-02-06', 11]] };
+  const old = t('a', '2026-02-02', 100, 9);
+  assert.equal(day([old]), 100); assert.equal(day([old, t('b', '2026-02-06', 100, 11)]), 100);
+  assert.equal(day([old, t('b', '2026-02-06', 100, 10.5)]), 150); // comprat a mig dia
+  assert.equal(day([old, t('b', '2026-02-09', 100, 12)]), 100); // més nou que l'últim valor
+  assert.equal(day([t('o', '2026-02-06', 100, 11, { open: true })]), 100);
+});

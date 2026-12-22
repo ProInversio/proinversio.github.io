@@ -1,5 +1,5 @@
 // Valoració de les carteres amb els preus desats. El fan servir l'app i l'avís diari.
-import { replay, series, mergePrices, sortTx, at, addDays } from './core.js';
+import { replay, series, mergePrices, sortTx, at, addDays, EPS } from './core.js';
 import { db, cache } from './store.js';
 export const fund = id => db.funds[id] || { name: '?', ccy: 'EUR' };
 let P = {};
@@ -28,10 +28,17 @@ export function summary(txs, day) {
   }
   for (const f in S.funds) {
     const x = S.funds[f], s = prices(f), last = s.at(-1), prev = s.at(-2);
+    // El que s'ha comprat després del valor anterior no ha guanyat la variació sencera: només des del preu que es va pagar.
+    let fresh = 0, since = 0;
+    if (prev) for (const t of txs) {
+      if (t.open || t.d <= prev[0] || t.d > day) continue;
+      if (t.t === 'buy' && t.f === f) { fresh += t.n; if (t.d <= last[0]) since += t.n * (quote(f, last[0]) - t.px * (t.fx || 1)); }
+      else if (t.t === 'transfer' && t.to.f === f) fresh += t.to.n;
+    }
     x.px = last?.[1] || 0; x.d = last?.[0]; x.value = x.n * quote(f, day); x.gain = x.value - x.cost;
     // Variació de l'últim valor liquidatiu respecte de l'anterior, només amb preus de mercat.
     const real = (cache[f]?.p?.length || 0) > 1 && prev;
-    x.day = real ? x.n * (quote(f, last[0]) - quote(f, prev[0])) : 0; x.dayPct = real ? quote(f, last[0]) / quote(f, prev[0]) - 1 : null;
+    x.day = real ? Math.max(0, x.n - fresh) * (quote(f, last[0]) - quote(f, prev[0])) + (x.n > EPS ? since : 0) : 0; x.dayPct = real ? quote(f, last[0]) / quote(f, prev[0]) - 1 : null;
     S.value += x.value; S.cost += x.cost; S.day += x.day; if (real) S.prev += x.value - x.day;
   }
   // Una comissió és diner que has posat i ja no tens: compta com a aportació i es resta del guany.

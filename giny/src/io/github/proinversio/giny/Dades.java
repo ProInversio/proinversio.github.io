@@ -121,12 +121,23 @@ final class Dades {
             boolean mercat = m != null && !m.isEmpty(); if (!mercat) m = p.propis; tots.put(e0.getKey(), m); divises.put(e0.getKey(), fx); if (mercat) dies.addAll(m.tailMap(inici).keySet());
             double ara = p.n * m.lastEntry().getValue() * en(fx, avui); r.valor += ara; r.cost += p.cost;
             if (mercat && m.size() > 1) {
-                String d1 = m.lastKey(), d0 = m.lowerKey(d1); double canvi = p.n * (m.get(d1) * en(fx, d1) - m.get(d0) * en(fx, d0));
+                String d1 = m.lastKey(), d0 = m.lowerKey(d1); double[] nou = noves(rec, e0.getKey(), d0, d1, m.get(d1) * en(fx, d1)); double canvi = Math.max(0, p.n - nou[0]) * (m.get(d1) * en(fx, d1) - m.get(d0) * en(fx, d0)) + nou[1];
                 r.dia += canvi; r.anterior += ara - canvi; if (d1.compareTo(r.data) > 0) r.data = d1;
             }
         }
         r.corba = corba(rec, dies, tots, divises);
         return r;
+    }
+    /** Participacions entrades després del valor anterior i el que han guanyat des del preu que es va pagar. Mateix càlcul que l'app. */
+    private static double[] noves(JSONObject rec, String f, String d0, String d1, double preu) throws Exception {
+        double n = 0, g = 0;
+        for (Iterator<String> it = rec.keys(); it.hasNext(); ) {
+            String k = it.next(); if (!k.startsWith("t:")) continue; JSONObject t = rec.getJSONObject(k), to = t.optJSONObject("to"); String d = t.optString("d");
+            if (t.has("open") || !rec.has("p:" + t.optString("p")) || d.compareTo(d0) <= 0) continue;
+            if (t.optString("t").equals("buy") && t.optString("f").equals(f)) { n += t.getDouble("n"); if (d.compareTo(d1) <= 0) g += t.getDouble("n") * (preu - t.getDouble("px") * t.optDouble("fx", 1)); }
+            else if (t.optString("t").equals("transfer") && to != null && to.optString("f").equals(f)) n += to.getDouble("n");
+        }
+        return new double[] {n, g};
     }
     /** El guany de cada dia amb el que hi havia aleshores. Els fons que ja s'han venut o traspassat es valoren amb l'últim preu apuntat. */
     private static String corba(JSONObject rec, TreeSet<String> dies, Map<String, TreeMap<String, Double>> tots, Map<String, TreeMap<String, Double>> divises) throws Exception {

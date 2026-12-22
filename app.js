@@ -33,7 +33,7 @@ function go(page, sec) {
 }
 on.back = () => { if (homing) { homing = false; if (view.page !== 'home') H.pushState({ page: 1 }, ''); return; } if (view.page !== 'home') { view.page = 'home'; render(); scrollTo(0, 0); } };
 function draw() {
-  reset(); const P = view.page, many = db.ports.length > 1;
+  reset(); document.body.classList.toggle('hid', !!db.ui.hide); const P = view.page, many = db.ports.length > 1;
   if (!['all', 'watch'].includes(db.ui.port) && !db.ports.some(p => p.id === db.ui.port) || P === 'tools' && db.ui.port === 'watch') db.ui.port = 'all';
   if (db.ports.length === 1 && db.ui.port === 'all') db.ui.port = db.ports[0].id;
   const chip = (id, n) => `<button class="chip" data-port="${esc(id)}" aria-pressed="${db.ui.port === id}">${esc(n)}</button>`, inv = P === 'inv';
@@ -159,7 +159,7 @@ function txList(txs) {
 function costForm(id) {
   const c = db.costs.find(x => x.id === id) || { p: realPort(), name: 'Comissió de gestió', d: today(), eur: null };
   show(c.id ? 'Edita la comissió' : 'Comissió del compte', `<form id="cf"><label>Cartera<select name="p">${db.ports.map(p => `<option value="${esc(p.id)}" ${p.id === c.p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label><label>Concepte<input name="name" value="${esc(c.name)}" required></label>
-    <div class="two"><label>Import, amb IVA (€)<input name="eur" inputmode="decimal" autocomplete="off" value="${c.eur == null ? '' : num(c.eur, 2)}" required></label><label>Data<input type="date" name="d" value="${c.d}" max="${today()}" required></label></div><p class="err" role="alert" hidden></p><div class="acts">${c.id ? '<button type="button" class="btn d" id="cd">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>`);
+    <div class="two"><label>Import, amb IVA (€)<input class="sec" name="eur" inputmode="decimal" autocomplete="off" value="${c.eur == null ? '' : num(c.eur, 2)}" required></label><label>Data<input type="date" name="d" value="${c.d}" max="${today()}" required></label></div><p class="err" role="alert" hidden></p><div class="acts">${c.id ? '<button type="button" class="btn d" id="cd">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>`);
   $('#cf').onsubmit = e => { e.preventDefault(); const F = e.target.elements, v = parseEur(F.eur.value); if (!(v > 0)) return say('L\'import ha de ser més gran que zero.');
     const o = { id: c.id || uid(), p: F.p.value, name: F.name.value.trim(), d: F.d.value, eur: v }; db.costs = c.id ? db.costs.map(x => x.id === o.id ? o : x) : [...db.costs, o]; changed('Desat'); };
   if (c.id) $('#cd').onclick = () => { const undo = erasing(() => { db.costs = db.costs.filter(x => x.id !== c.id); }); changed('Comissió esborrada', undo); };
@@ -275,12 +275,12 @@ function txSheet(tx, preFund) {
     <label>Cartera<select name="p">${db.ports.map(p => `<option value="${esc(p.id)}" ${p.id === t.p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
     <label><span id="lf">Fons</span><select name="f">${opts(t.f)}<option value="+">Afegeix un fons nou…</option></select></label>
     <label>Data<input type="date" name="d" value="${t.d}" max="${today()}" required></label>
-    <div class="two"><label>Participacions<input name="n" inputmode="decimal" autocomplete="off" value="${v(t.n)}" required></label>
+    <div class="two"><label>Participacions<input class="sec" name="n" inputmode="decimal" autocomplete="off" value="${v(t.n)}" required></label>
     <label>Preu per participació<input name="px" inputmode="decimal" autocomplete="off" value="${v(t.px)}" required></label>
-    <label>Import total (<span class="cc"></span>)<input name="tot" inputmode="decimal" autocomplete="off" value="${t.n ? v((t.n * t.px).toFixed(2)) : ''}"></label>
+    <label>Import total (<span class="cc"></span>)<input class="sec" name="tot" inputmode="decimal" autocomplete="off" value="${t.n ? v((t.n * t.px).toFixed(2)) : ''}"></label>
     <label class="nt">Comissió (€)<input name="fee" inputmode="decimal" autocomplete="off" value="${v(t.fee || null)}" placeholder="0"></label></div>
     <label id="fxl">Canvi: 1 <span class="cc"></span> en euros<input name="fx" inputmode="decimal" autocomplete="off" value="${v(t.fx)}"></label>
-    <div id="to"><label>Cap al fons<select name="tf">${opts(t.to?.f)}</select></label><div class="two"><label>Participacions rebudes<input name="tn" inputmode="decimal" autocomplete="off" value="${v(t.to?.n)}"></label><label>Preu del fons nou<input name="tpx" inputmode="decimal" autocomplete="off" value="${v(t.to?.px)}"></label></div></div>
+    <div id="to"><label>Cap al fons<select name="tf">${opts(t.to?.f)}</select></label><div class="two"><label>Participacions rebudes<input class="sec" name="tn" inputmode="decimal" autocomplete="off" value="${v(t.to?.n)}"></label><label>Preu del fons nou<input name="tpx" inputmode="decimal" autocomplete="off" value="${v(t.to?.px)}"></label></div></div>
     <p class="note" id="hint"></p>
     <label>Nota<input name="note" maxlength="300" value="${esc(t.note)}" placeholder="Per què ho has fet?"></label><label>Etiquetes, separades per comes<input name="tags" maxlength="120" autocapitalize="none" value="${esc((t.tags || []).join(', '))}"></label>
     <p class="err" role="alert" hidden></p>
@@ -525,7 +525,7 @@ function ruleForm(id) {
   const wt = p => db.ports.find(x => x.id === p)?.targets;
   show('Aportació mensual', `<form id="rf"><label>Cartera<select name="p">${db.ports.map(p => `<option value="${esc(p.id)}" ${p.id === r.p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
     <label>Fons<select name="f"><option value="*">Repartida pels pesos objectiu</option>${Object.entries(db.funds).map(([k, f]) => `<option value="${esc(k)}" ${k === r.f ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
-    <div class="two"><label>Import (€)<input name="eur" inputmode="decimal" autocomplete="off" value="${r.eur || ''}" required></label><label>Dia del mes (1–28)<input name="day" type="number" min="1" max="28" value="${r.day}" required></label></div>
+    <div class="two"><label>Import (€)<input class="sec" name="eur" inputmode="decimal" autocomplete="off" value="${r.eur || ''}" required></label><label>Dia del mes (1–28)<input name="day" type="number" min="1" max="28" value="${r.day}" required></label></div>
     <label>Des de<input type="date" name="from" value="${r.from}" required></label>
     <label class="check"><input type="checkbox" name="remind" ${r.remind ? 'checked' : ''}>Recorda-m'ho aquell dia</label><p class="note">El recordatori arriba amb l'avís diari.</p>
     <p class="err" role="alert" hidden></p><div class="acts">${id !== '+' ? '<button type="button" class="btn d" id="rd">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>`);

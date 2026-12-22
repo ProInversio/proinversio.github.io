@@ -78,7 +78,8 @@ export async function handle(url) {
   if (url.pathname === '/search') {
     const s = (q.get('q') || '').trim().slice(0, 80); if (s.length < 3) return [400, { error: 'Cerca massa curta' }];
     const [f, y] = await Promise.all([ftSearch(s).catch(() => []), yahooSearch(s).catch(() => [])]);
-    const funds = f.slice(0, 12).map(x => ({ symbol: '', isin: x.isin, name: x.name, currency: x.currency }));
+    // Els que no tenen ISIN de debò no es poden seguir: l'FT hi posa el codi de la borsa.
+    const funds = f.filter(x => /^[A-Z]{2}[0-9A-Z]{9}\d$/.test(x.isin)).slice(0, 12).map(x => ({ symbol: '', isin: x.isin, name: x.name, currency: x.currency }));
     // De Yahoo, els ETF, accions i índexs; i els fons només si l'FT no en té cap (plans de pensions, per exemple).
     const more = y.filter(x => ['ETF', 'EQUITY', 'INDEX', ...(funds.length ? [] : ['MUTUALFUND'])].includes(x.quoteType)).slice(0, 6);
     // Les criptomonedes, en euros: Yahoo sovint només proposa la parella en dòlars.
@@ -177,7 +178,7 @@ export default {
   async scheduled(ev, env, ctx) { ctx.waitUntil(daily(env)); },
   async fetch(req, env) {
     const o = req.headers.get('Origin') || '', ok = ORIGINS.test(o), url = new URL(req.url), isPush = PUSH_PATHS.includes(url.pathname);
-    const h = { 'Content-Type': 'application/json', 'Cache-Control': isPush ? 'no-store' : 'public, max-age=900', Vary: 'Origin', ...(ok && { 'Access-Control-Allow-Origin': o }) };
+    const h = { 'Content-Type': 'application/json', 'Cache-Control': isPush || url.pathname === '/search' ? 'no-store' : 'public, max-age=900', Vary: 'Origin', ...(ok && { 'Access-Control-Allow-Origin': o }) };
     const out = (s, b) => new Response(JSON.stringify(b), { status: s, headers: s === 200 ? h : { ...h, 'Cache-Control': 'no-store' } });
     if (!ok) return out(403, { error: 'Origen no permès' });
     if (req.method !== (isPush && url.pathname !== '/key' ? 'POST' : 'GET')) return out(405, { error: 'Mètode no permès' });

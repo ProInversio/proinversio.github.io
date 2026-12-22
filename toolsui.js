@@ -5,7 +5,7 @@ import { fund, prices, fxAt, summary, history, backdate, costsOf, guessed, atMar
 import * as T from './tools.js';
 import { lineChart } from './chart.js';
 import { esc, money, eur0, num, pct, date, dir } from './format.js';
-import { $, $$, sheet, view, today, colorOf, col, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, erasing, on, seg, legend, say, show, changed, term, WORDS } from './ui.js';
+import { $, $$, sheet, view, today, colorOf, col, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, erasing, on, seg, legend, say, show, close, changed, term, WORDS } from './ui.js';
 
 const share = (v, d = 1) => `${num(v * 100, d, d)} %`, axis = v => db.ui.hide ? '••' : eur0(v);
 const v2 = n => n == null || n === '' ? '' : String(+(+n).toFixed(4)).replace('.', ',');
@@ -18,7 +18,8 @@ const read = (F, k, d = 0) => { const v = parseEur(F[k].value); return isNaN(v) 
 /** Formulari que recalcula mentre s'escriu. */
 function live(form, out) { const F = $(form).elements, go = () => out(F); $(form).oninput = go; $(form).onsubmit = e => e.preventDefault(); go(); }
 const goalValue = g => g.p === 'all' ? summary(db.txs, today()).value + cash() : summary(db.txs.filter(t => t.p === g.p), today()).value;
-const balance = (a, d = today()) => T.balanceAt(a.bal, d), cash = d => db.accounts.reduce((s, a) => s + balance(a, d), 0);
+const balance = (a, d = today()) => T.balanceAt(a.bal, d);
+export const cash = d => db.accounts.reduce((s, a) => s + balance(a, d), 0);
 /** Aportació mensual que ja està programada. */
 const planned = p => db.rules.filter(r => p === 'all' || r.p === p).reduce((a, r) => a + r.eur, 0);
 const yearSales = y => replay(db.txs.filter(t => !pensions().has(t.p))).sales.filter(s => s.d.startsWith(y));
@@ -182,11 +183,23 @@ function calendar() {
 /* ---------- Patrimoni i resum de l'any ---------- */
 const KINDS = ['Compte corrent', 'Compte d\'estalvi', 'Dipòsit', 'Efectiu', 'Altres'];
 const about = a => a.rate ? `${esc(a.kind)} · ${num(a.rate, 2)} % ${a.how}` : `${esc(a.kind)} · saldo del ${date(a.bal.at(-1)[0])}`;
+const accountRow = a => { const i = T.interest(a.bal, today()); return `<li><button class="item" data-account="${esc(a.id)}"><span class="n">${esc(a.name)}</span><span class="r v">${eur(balance(a))}</span><span class="s">${about(a)}</span>${a.rate ? `<span class="r s ${dir(i)}">${sgn(i)}</span>` : ''}</button></li>`; };
 /** Els comptes, a sota dels fons de totes les carteres. */
 export function accountList(invested) {
-  return `<h2 class="sp">Comptes i estalvi</h2>${db.accounts.length ? `<ul class="list">${db.accounts.map(a => { const i = T.interest(a.bal, today()); return `<li><button class="item" data-account="${esc(a.id)}"><span class="n">${esc(a.name)}</span><span class="r v">${eur(balance(a))}</span><span class="s">${about(a)}</span>${a.rate ? `<span class="r s ${dir(i)}">${sgn(i)}</span>` : ''}</button></li>`; }).join('')}
+  return `<h2 class="sp">Comptes i estalvi</h2>${db.accounts.length ? `<ul class="list">${db.accounts.map(accountRow).join('')}
     <li><button class="item" data-tool="wealth"><span class="n">Tot el patrimoni</span><span class="r v">${eur(invested + cash())}</span><span class="s">Inversions i comptes</span></button></li></ul>` : '<p class="note">Posa-hi el compte d\'estalvi o un dipòsit. Si té un interès fix, el saldo creixerà sol.</p>'}
     <div class="acts" style="margin-top:10px"><button class="btn" data-account="+">Afegeix un compte</button></div>`;
+}
+/** Pestanya Estalvi: els comptes a part de les inversions. */
+export function renderSavings() {
+  const l = db.accounts, t = today(), main = $('#main');
+  if (!l.length) { main.innerHTML = '<div class="card empty"><h2>Encara no hi ha cap compte</h2><p class="note">Posa-hi el saldo i l\'interès, i els interessos es calcularan sols.</p></div>'; return; }
+  const got = l.reduce((s, a) => s + T.interest(a.bal, t), 0), year = l.reduce((s, a) => s + balance(a) * (at(a.bal, t)?.[2] || 0), 0), first = l.map(a => a.bal[0][0]).sort()[0], pts = [];
+  for (let d = first; d <= t; d = addDays(d, 1)) pts.push({ d, v: cash(d) });
+  main.innerHTML = `<section class="hero"><div><div class="k">Saldo total</div><div class="big">${eur(cash())}</div></div><div class="stats">
+      <div><div class="k">Interessos guanyats</div><div class="v ${dir(got)}">${sgn(got)}</div></div><div><div class="k">Previstos en un any</div><div class="v ${dir(year)}">${sgn(year)}</div></div></div></section>
+    <div class="cols"><div>${pts.length > 1 ? '<section class="card"><h2>Evolució</h2><div class="chart" id="sc"></div></section>' : ''}</div><div><section class="card"><ul class="list">${l.map(accountRow).join('')}</ul></section></div></div>`;
+  if ($('#sc')) lineChart($('#sc'), { pts, axis, label: 'Saldo dels comptes al llarg del temps', lines: [{ key: 'v', color: 'var(--s1)', area: true }], tip: p => `<b>${eur(p.v)}</b><br>${date(p.d)}` });
 }
 function wealth() {
   const S = summary(db.txs, today()), inv = db.ports.map((p, i) => ({ n: p.name, v: summary(db.txs.filter(t => t.p === p.id), today()).value, c: col(i) })), rows = [...inv, ...db.accounts.map((a, i) => ({ n: a.name, v: balance(a), c: col(inv.length + i), a }))], tot = S.value + cash(), pos = rows.filter(r => r.v > 0), sum = pos.reduce((a, r) => a + r.v, 0) || 1;
@@ -197,17 +210,17 @@ function wealth() {
   if ($('#tc')) lineChart($('#tc'), { pts, axis, label: 'Patrimoni al llarg del temps', lines: [{ key: 'v', color: 'var(--s1)', area: true }], tip: p => `<b>${eur(p.v)}</b><br>${date(p.d)}` });
 }
 export function accountForm(id) {
-  const a = db.accounts.find(x => x.id === id) || { name: '', kind: KINDS[1], bal: [], how: 'TAE', held: true }, now = a.bal.length ? +balance(a).toFixed(2) : null, got = T.interest(a.bal, today());
+  const a = db.accounts.find(x => x.id === id) || { name: '', kind: KINDS[1], bal: [], how: 'TAE', held: true }, now = a.bal.length ? +balance(a).toFixed(2) : null, got = T.interest(a.bal, today()), tab = db.ui.port === 'savings', leave = () => tab ? close() : wealth();
   show(a.id ? a.name : 'Compte nou', `<form id="af"><label>Nom<input name="name" value="${esc(a.name)}" required></label><label>Tipus<select name="kind">${KINDS.map(k => `<option ${k === a.kind ? 'selected' : ''}>${k}</option>`).join('')}</select></label><div class="two">${field('v', 'Saldo (€)', now, 'required')}<label>Data<input type="date" name="d" value="${today()}" max="${today()}" required></label>${field('rate', 'Interès anual (%)', a.rate, 'placeholder="0"')}<label>Tipus d'interès<select name="how">${['TAE', 'TIN'].map(k => `<option ${k === (a.how || 'TAE') ? 'selected' : ''}>${k}</option>`).join('')}</select></label></div>
     <label class="check"><input type="checkbox" name="held" ${a.held === false ? '' : 'checked'}>Resta la retenció del 19 %</label><p class="note" id="ai"></p>
-    <p class="err" role="alert" hidden></p><div class="acts">${a.id ? '<button type="button" class="btn d" id="ad">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>${a.bal.length ? `${got > .005 ? `<h2 class="sp">Interessos</h2>${kv([['Guanyats fins avui', sgn(got), `Des del ${date(a.bal[0][0])}`, 'up']])}` : ''}<h2 class="sp">Saldos que has posat</h2><ul class="list">${[...a.bal].reverse().slice(0, 24).map(([d, v]) => `<li class="row"><span>${date(d)}</span><span><b>${eur(v)}</b>${a.bal.length > 1 ? ` <button class="btn" data-rmbal="${d}" aria-label="Treu el saldo del ${date(d)}">Treu</button>` : ''}</span></li>`).join('')}</ul>` : ''}`, 'wealth');
+    <p class="err" role="alert" hidden></p><div class="acts">${a.id ? '<button type="button" class="btn d" id="ad">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>${a.bal.length ? `${got > .005 ? `<h2 class="sp">Interessos</h2>${kv([['Guanyats fins avui', sgn(got), `Des del ${date(a.bal[0][0])}`, 'up']])}` : ''}<h2 class="sp">Saldos que has posat</h2><ul class="list">${[...a.bal].reverse().slice(0, 24).map(([d, v]) => `<li class="row"><span>${date(d)}</span><span><b>${eur(v)}</b>${a.bal.length > 1 ? ` <button class="btn" data-rmbal="${d}" aria-label="Treu el saldo del ${date(d)}">Treu</button>` : ''}</span></li>`).join('')}</ul>` : ''}`, tab ? '' : 'wealth');
   const rate = F => { const r = F.rate.value.trim() ? parseNum(F.rate.value) : 0; return r >= 0 && r < 30 ? r : NaN; };
   const info = () => { const F = $('#af').elements, r = rate(F), v = parseEur(F.v.value), e = r > 0 ? T.netRate(r, F.how.value, F.held.checked) : 0; $('#ai').textContent = e && v > 0 ? `Uns ${eur(v * e)} l'any${F.held.checked ? ', ja sense la retenció' : ''}. ${F.how.value === 'TIN' ? 'Es compta com si els cobressis cada mes. ' : ''}El saldo creix una mica cada dia, encara que el banc pagui de cop.` : 'Si no té interès, deixa-ho en blanc.'; };
   $('#af').oninput = info; info();
   $$('[data-rmbal]').forEach(b => b.onclick = () => { db.accounts = db.accounts.map(x => x.id === a.id ? { ...x, bal: x.bal.filter(y => y[0] !== b.dataset.rmbal) } : x); save(); on.render(); accountForm(a.id); toast('Saldo tret', () => { db.accounts = db.accounts.map(x => x.id === a.id ? a : x); save(); on.render(); if (sheet.open) accountForm(a.id); }); });
   $('#af').onsubmit = e => { e.preventDefault(); const F = e.target.elements, v = parseEur(F.v.value); if (isNaN(v)) return say('El saldo no és un número vàlid.'); const r = rate(F); if (isNaN(r)) return say('L\'interès ha de ser un percentatge entre 0 i 30.');
-    const o = { id: a.id || uid(), name: F.name.value.trim(), kind: F.kind.value, bal: [...a.bal.filter(b => b[0] !== F.d.value), r ? [F.d.value, v, T.netRate(r, F.how.value, F.held.checked)] : [F.d.value, v]].sort((x, z) => x[0] < z[0] ? -1 : 1), ...(r && { rate: r, how: F.how.value, held: F.held.checked }) }; db.accounts = a.id ? db.accounts.map(x => x.id === o.id ? o : x) : [...db.accounts, o]; save(); on.render(); toast('Desat'); wealth(); };
-  if (a.id) $('#ad').onclick = e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = 'Segur? Esborra'; return; } const undo = erasing(() => { db.accounts = db.accounts.filter(x => x.id !== a.id); save(); }, () => { if (sheet.open) wealth(); }); on.render(); wealth(); toast('Compte esborrat', undo); };
+    const o = { id: a.id || uid(), name: F.name.value.trim(), kind: F.kind.value, bal: [...a.bal.filter(b => b[0] !== F.d.value), r ? [F.d.value, v, T.netRate(r, F.how.value, F.held.checked)] : [F.d.value, v]].sort((x, z) => x[0] < z[0] ? -1 : 1), ...(r && { rate: r, how: F.how.value, held: F.held.checked }) }; db.accounts = a.id ? db.accounts.map(x => x.id === o.id ? o : x) : [...db.accounts, o]; save(); on.render(); leave(); toast('Desat'); };
+  if (a.id) $('#ad').onclick = e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = 'Segur? Esborra'; return; } const undo = erasing(() => { db.accounts = db.accounts.filter(x => x.id !== a.id); save(); }, () => { if (sheet.open) wealth(); }); on.render(); leave(); toast('Compte esborrat', undo); };
 }
 function wrapped() {
   const { idx, txs, S, est } = data(), M = T.byMonth(idx), y = Object.keys(M).sort().at(-1); if (!y) return show('Resum de l\'any', '<p class="note">Encara no hi ha prou dies.</p>');

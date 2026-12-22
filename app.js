@@ -7,7 +7,7 @@ import { lineChart } from './chart.js';
 import { esc, money, eur0, num, signed, pct, date, dir } from './format.js';
 import { VERSION } from './config.js';
 import { $, $$, sheet, view, today, col, colorOf, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, stamp, seg, show, close, on, changed, erasing, term, say } from './ui.js';
-import { toolList, openTool, goalForm, accountForm, accountList } from './toolsui.js';
+import { toolList, openTool, goalForm, accountForm, accountList, renderSavings, cash } from './toolsui.js';
 import { readXlsx, parseStatement, matchFund, navBefore, plan } from './statement.js';
 import { newAlerts } from './notify.js';
 import { guard, lockPanel } from './lock.js';
@@ -26,15 +26,18 @@ function render() {
 }
 function draw() {
   reset();
-  if (!['all', 'watch'].includes(db.ui.port) && !db.ports.some(p => p.id === db.ui.port)) db.ui.port = 'all';
+  if (!['all', 'watch', 'savings'].includes(db.ui.port) && !db.ports.some(p => p.id === db.ui.port)) db.ui.port = 'all';
+  if (!db.ports.length && db.ui.port === 'savings') db.ui.port = 'all';
   if (db.ports.length === 1 && db.ui.port === 'all') db.ui.port = db.ports[0].id;
   $('#ports').innerHTML = (db.ports.length > 1 ? `<button class="chip" data-port="all" aria-pressed="${db.ui.port === 'all'}">Tot</button>` : '')
     + db.ports.map(p => `<button class="chip" data-port="${esc(p.id)}" aria-pressed="${db.ui.port === p.id}">${esc(p.name)}</button>`).join('')
+    + (db.ports.length ? `<button class="chip" data-port="savings" aria-pressed="${db.ui.port === 'savings'}">Estalvi</button>` : '')
     + (db.ports.length || watched().length ? `<button class="chip" data-port="watch" aria-pressed="${db.ui.port === 'watch'}">Seguiment</button>` : '')
     + (db.ports.length ? '<button class="chip" data-newport aria-pressed="false">+ Cartera</button>' : '');
   $('#refresh').classList.toggle('spin', view.busy); $('#hide').setAttribute('aria-pressed', db.ui.hide);
   const W = db.ui.port === 'watch';
-  $('#add').hidden = !db.ports.length && !W; $('#add').textContent = W ? 'Segueix un fons o cripto' : 'Afegeix moviment';
+  $('#add').hidden = !db.ports.length && !W; $('#add').textContent = W ? 'Segueix un fons o cripto' : db.ui.port === 'savings' ? 'Afegeix un compte' : 'Afegeix moviment';
+  if (db.ui.port === 'savings') return renderSavings();
   if (W) return renderWatch();
   if (!db.ports.length) {
     main.innerHTML = `<div class="card empty"><h2>Comença la teva cartera</h2><p class="note">Crea'n una i afegeix-hi compres, o carrega una còpia que ja tinguis.</p>
@@ -45,13 +48,15 @@ function draw() {
   const open = Object.keys(S.funds).filter(f => S.funds[f].n > EPS).sort((a, b) => S.funds[b].value - S.funds[a].value);
   if (!txs.length) { main.innerHTML = `<div class="card empty"><h2>Encara no hi ha moviments</h2><p class="note">Afegeix la primera compra d'aquesta cartera.</p>
       <div class="acts"><button class="btn p" data-addtx>Afegeix moviment</button><button class="btn" data-import>Importa</button></div></div>`; return; }
+  const total = db.ui.port === 'all' && db.accounts.length > 0;
   main.innerHTML = `
   ${view.notes.length ? `<div class="warn row"><span>${view.notes.map(esc).join('<br>')}</span><button class="btn" data-seen>Entesos</button></div>` : ''}
   ${bad.length > 1 && bad.length >= open.length ? `<div class="warn">${navigator.onLine ? 'El servei de preus no respon ara mateix' : 'No tens connexió'}. Es mostren els últims valors coneguts.</div>` : bad.length ? `<div class="warn">No s'ha pogut actualitzar ${bad.map(f => esc(f.startsWith('FX:') ? 'el canvi ' + f.slice(3) : fund(f).name)).join(', ')}. Es mostra l'últim valor conegut.</div>` : ''}
   ${needsBackup(Date.now()) ? `<div class="warn"><b>${db.ui.saved ? 'Fa més de 30 dies que no deses cap còpia' : 'Encara no has desat cap còpia'}.</b> Les dades només són en aquest dispositiu: si s'esborren, es perden.<div class="acts"><button class="btn p" data-backup>Desa una còpia</button><button class="btn" data-later>Més tard</button></div></div>` : ''}
   ${S.short ? '<div class="warn">Hi ha una venda o un traspàs amb més participacions de les que tenies. Revisa els moviments.</div>' : ''}
-  <section class="hero"><div><div class="k">Valor actual</div><div class="big">${eur(S.value)}</div></div>
+  <section class="hero"><div><div class="k">${total ? 'Patrimoni total' : 'Valor actual'}</div><div class="big">${eur(S.value + (total ? cash() : 0))}</div></div>
     <div class="stats">
+      ${total ? `<div><div class="k">Inversions</div><div class="v">${eur(S.value)}</div></div><div><div class="k">Comptes i estalvi</div><div class="v">${eur(cash())}</div></div>` : ''}
       <div><div class="k">Guany</div><div class="v ${dir(S.gain)}"><span>${sgn(S.gain)}</span> <span>${pct(S.gain / S.cost)}</span></div></div>
       <div><div class="k">Últim dia</div><div class="v ${dir(S.day)}">${S.prev ? `<span>${sgn(S.day)}</span> <span>${pct(S.day / S.prev)}</span>` : '–'}</div></div>
       <div><div class="k">Cost de compra</div><div class="v">${eur(S.cost)}</div></div>
@@ -203,7 +208,7 @@ sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closes
 on.render = render; hooks.other = () => { if (!sheet.open) render(); };
 
 // Des de Seguiment es mostra el que se'n tingui a totes les carteres.
-const scope = () => db.ui.port === 'watch' ? db.txs : mine();
+const scope = () => mine();
 function fundSheet(id) {
   const f = fund(id), txs = scope().filter(t => t.f === id || t.to?.f === id), x = summary(scope(), today()).funds[id] || { n: 0, cost: 0, value: 0, gain: 0, realized: 0 };
   let r = '1A'; reset();
@@ -570,7 +575,7 @@ document.addEventListener('click', e => {
   else if (d.by) { view.by = d.by; render(); } else if ('targets' in d) targetSheet(); else if ('rules' in d) rulesSheet(); else if (d.rule) ruleForm(d.rule);
   else if (d.fund) fundSheet(d.fund); else if (d.tx) txSheet(db.txs.find(t => t.id === d.tx));
   else if (d.addfor) txSheet(null, d.addfor); else if (d.editfund) fundForm(d.editfund);
-  else if ('addtx' in d || b.id === 'add') db.ui.port === 'watch' ? watchNew() : txSheet(); else if ('import' in d) importSheet(); else if ('backup' in d) saveCopy(); else if ('later' in d) { db.ui.later = Date.now() + 7 * 864e5; save(); render(); } else if ('restore' in d) restoreFile();
+  else if ('addtx' in d || b.id === 'add') db.ui.port === 'watch' ? watchNew() : db.ui.port === 'savings' ? accountForm('+') : txSheet(); else if ('import' in d) importSheet(); else if ('backup' in d) saveCopy(); else if ('later' in d) { db.ui.later = Date.now() + 7 * 864e5; save(); render(); } else if ('restore' in d) restoreFile();
   else if (b.id === 'settings') settingsSheet(); else if (b.id === 'hide') { db.ui.hide = !db.ui.hide; save(); render(); }
   else if (b.id === 'refresh') update(true).then(() => toast(view.failed.length ? 'Alguns valors no s\'han pogut actualitzar' : 'Valors actualitzats'));
 });

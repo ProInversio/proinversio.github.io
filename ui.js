@@ -15,7 +15,7 @@ export const eur = v => secret(money(v)), sgn = v => secret(signed(v));
 export const qty = v => db.ui.hide ? '••••' : num(v, v && Math.abs(v) < 1 ? 8 : 4);
 export const RANGES = { '1S': 7, '1M': 31, '6M': 183, '1A': 366, 'Max': 1e5 };
 export const TYPE = { buy: 'Compra', sell: 'Venda', transfer: 'Traspàs' };
-export const mine = () => db.txs.filter(t => db.ui.port === 'all' || db.ui.port === 'watch' || t.p === db.ui.port);
+export const mine = () => db.txs.filter(t => ['all', 'watch', 'savings'].includes(db.ui.port) || t.p === db.ui.port);
 export const cut = (pts, r) => { const from = addDays(today(), -Math.min(RANGES[r], 40000)); return pts.filter(p => p.d >= from); };
 export const pensions = () => new Set(db.ports.filter(p => p.pension).map(p => p.id));
 const tst = $('#toast');

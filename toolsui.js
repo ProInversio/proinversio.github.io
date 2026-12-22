@@ -1,7 +1,7 @@
 // Pestanya Eines: cada eina s'obre en una finestra i calcula amb els moviments de la cartera triada.
 import { replay, at, addDays, parseNum, parseImport, sortTx, due, EPS } from './core.js';
 import { db, cache, uid, save, loadCpi, loadInfo, terOf } from './store.js';
-import { fund, prices, fxAt, summary, history, backdate, guessed, atMarket, since } from './calc.js';
+import { fund, prices, fxAt, summary, history, backdate, costsOf, guessed, atMarket, since } from './calc.js';
 import * as T from './tools.js';
 import { lineChart } from './chart.js';
 import { esc, money, eur0, num, pct, date, dir } from './format.js';
@@ -34,9 +34,9 @@ function months() {
     ${ys.length ? `<div class="scroll"><table class="heat"><thead><tr><th></th>${ys.map(y => `<th>${y}</th>`).join('')}</tr></thead><tbody>${names.map((n, i) => `<tr><th>${n}</th>${ys.map(y => cell(M[y].m[i])).join('')}</tr>`).join('')}</tbody><tfoot><tr><th>Any</th>${ys.map(y => cell(M[y].total)).join('')}</tr></tfoot></table></div>` : '<p class="note">Encara no hi ha prou dies.</p>'}`);
 }
 function origin() {
-  const { S, ids } = data(), div = f => { const x = S.funds[f]; return fund(f).ccy === 'EUR' ? 0 : T.currencyGain(x.lots, x.px, fxAt(fund(f).ccy, today())); }, d = ids.reduce((a, f) => a + div(f), 0), m = S.gain - d;
+  const { S, ids } = data(), div = f => { const x = S.funds[f]; return fund(f).ccy === 'EUR' ? 0 : T.currencyGain(x.lots, x.px, fxAt(fund(f).ccy, today())); }, d = ids.reduce((a, f) => a + div(f), 0), m = S.gain + S.fees - d;
   show('D\'on ve el guany', kv([['Has posat', eur(S.cost), 'Cost de les participacions que encara tens'], ['Ha fet el mercat', sgn(m), '', dir(m)], [term('div'), sgn(d), ids.filter(f => fund(f).ccy !== 'EUR').map(f => `${esc(fund(f).name)} (${esc(fund(f).ccy)}): ${sgn(div(f))}`).join('<br>') || 'Tots els teus fons cotitzen en euros', dir(d)],
-    ['Val ara', eur(S.value)], Math.abs(S.realized) > .005 && ['Guany ja cobrat', sgn(S.realized), 'De les vendes que has fet', dir(S.realized)]])
+    S.fees > .005 && ['Comissions del compte', sgn(-S.fees), 'Gestió i custòdia, cobrades a part'], ['Guany', sgn(S.gain), '', dir(S.gain)], ['Val ara', eur(S.value)], Math.abs(S.realized) > .005 && ['Guany ja cobrat', sgn(S.realized), 'De les vendes que has fet', dir(S.realized)]])
     + '<p class="note">Només es pot separar la divisa dels fons que cotitzen en una altra moneda. Un fons en euros que compra empreses americanes també es mou amb el dòlar, i aquí surt dins del mercat.</p>');
 }
 function falls() {
@@ -92,6 +92,7 @@ async function fees() {
   const known = ids.filter(f => terOf(f) != null), y = known.reduce((a, f) => a + S.funds[f].value * terOf(f) / 100, 0), base = known.reduce((a, f) => a + S.funds[f].value, 0), avg = base ? y / base * 100 : 0;
   show('Comissions', `<p class="mid">${eur(y)} l'any</p><p style="margin:0">${share(avg / 100, 2)} de mitjana. La ${term('ter', 'comissió')} ja està descomptada del valor dels fons.</p>
     <ul class="list">${ids.map(f => `<li><button class="item" data-editfund="${esc(f)}"><span class="n">${esc(fund(f).name)}</span><span class="r v">${terOf(f) == null ? 'Posa-la tu' : eur(S.funds[f].value * terOf(f) / 100)}</span><span class="s">${terOf(f) == null ? 'No s\'ha trobat' : `${num(terOf(f), 2, 2)} % l'any${fund(f).ter == null ? '' : ' (posada a mà)'}`}</span></button></li>`).join('')}</ul>
+    ${S.fees > .005 ? `<h2 class="sp">Cobrades al compte</h2>${kv([['Gestió i custòdia', eur(costsOf(mine(), today()).filter(c => c.d >= addDays(today(), -365)).reduce((x, c) => x + c.eur, 0)), 'Els últims 12 mesos. Les pots veure a Moviments.']])}` : ''}
     <h2 class="sp">Què costen a la llarga</h2><form id="tf"><div class="two">${field('y', 'Anys', 20)}${field('r', 'Creixement suposat (% anual)', 5)}${field('m', 'Aportació mensual (€)', planned(db.ui.port) || 0)}${field('c', 'Compara amb un fons que cobra (%)', 1.5)}</div></form><div id="to"></div>`);
   live('#tf', F => { const n = Math.min(60, read(F, 'y')) * 12, r = read(F, 'r') / 100, m = read(F, 'm'), end = t => T.project(S.value, m, (1 + r) * (1 - t / 100) - 1, n), zero = end(0), me = end(avg), alt = end(read(F, 'c'));
     $('#to').innerHTML = kv([['Amb els teus fons', eur(me), `Les comissions s'haurien quedat ${eur(zero - me)}`], [`Pagant un ${num(read(F, 'c'), 2)} %`, eur(alt), `Les comissions s'haurien quedat ${eur(zero - alt)}`], ['Diferència', sgn(me - alt), '', dir(me - alt)]]) + '<p class="note">El creixement és el que hi poses tu, no una previsió.</p>'; });
@@ -122,9 +123,9 @@ const paid = t => t.n * t.px * (t.fx || 1) + (t.t === 'buy' ? 1 : -1) * (t.fee |
 function report(y, F) {
   const all = mine(), end = y === today().slice(0, 4) ? today() : y + '-12-31', inY = sortTx(all.filter(t => !t.open && t.d.startsWith(y))), S = summary(all.filter(t => t.d <= end), end), h = history(all.filter(t => t.d <= end), end), g0 = h.filter(p => p.d < y + '-01-01').at(-1)?.gain || 0;
   const P = pensions(), sales = replay(all.filter(t => !P.has(t.p))).sales.filter(s => s.d.startsWith(y)), sum = (l, f) => l.reduce((a, x) => a + f(x), 0), buys = inY.filter(t => t.t === 'buy'), sells = inY.filter(t => t.t === 'sell'), D = d => date(d, { day: '2-digit', month: '2-digit', year: 'numeric' }), hasOpen = all.some(guessed);
-  const ids = Object.keys(S.funds).filter(f => S.funds[f].n > EPS), value = f => S.funds[f].n * (at(prices(f), end)?.[1] || 0) * fxAt(fund(f).ccy, end), tv = sum(ids, value);
+  const cy = sum(costsOf(all, end).filter(c => c.d.startsWith(y)), c => c.eur), ids = Object.keys(S.funds).filter(f => S.funds[f].n > EPS), value = f => S.funds[f].n * (at(prices(f), end)?.[1] || 0) * fxAt(fund(f).ccy, end), tv = sum(ids, value);
   F.download(F.makePdf([{ h1: `Informe ${y}` }, { p: `ProInversió · ${portName()} · fet el ${D(today())}` }, { h2: 'Resum' },
-    { table: [['Concepte', 'Import'], ['Aportacions', money(sum(buys, paid))], ['Retirades', money(sum(sells, paid))], ['Plusvàlues realitzades', money(sum(sales, s => s.gain))], ...(hasOpen ? [] : [['Guany de l\'any, cobrat o no', money((h.at(-1)?.gain || 0) - g0)]]), [`Valor el ${D(end)}`, money(tv)]], w: [.7, .3], right: [1], head: true },
+    { table: [['Concepte', 'Import'], ['Aportacions', money(sum(buys, paid))], ['Retirades', money(sum(sells, paid))], ...(cy ? [['Comissions del compte', money(cy)]] : []), ['Plusvàlues realitzades', money(sum(sales, s => s.gain))], ...(hasOpen ? [] : [['Guany de l\'any, cobrat o no', money((h.at(-1)?.gain || 0) - g0)]]), [`Valor el ${D(end)}`, money(tv)]], w: [.7, .3], right: [1], head: true },
     ...(sales.length ? [{ h2: 'Vendes (FIFO)' }, { table: [['Data', 'Fons', 'Transmissió', 'Adquisició', 'Guany'], ...sales.map(s => [D(s.d), fund(s.f).name, money(s.got), money(s.cost), money(s.gain)]), ['Total', '', money(sum(sales, s => s.got)), money(sum(sales, s => s.cost)), money(sum(sales, s => s.gain))]], w: [.13, .39, .16, .16, .16], right: [2, 3, 4], head: true, total: true }] : []),
     { h2: `Posicions el ${D(end)}` }, { table: [['Fons', 'ISIN', 'Particip.', 'Cost', 'Valor'], ...ids.map(f => [fund(f).name, fund(f).isin || fund(f).symbol, num(S.funds[f].n), money(S.funds[f].cost), money(value(f))]), ['Total', '', '', money(sum(ids, f => S.funds[f].cost)), money(tv)]], w: [.38, .19, .13, .15, .15], right: [2, 3, 4], head: true, total: true },
     ...(inY.length ? [{ h2: 'Moviments' }, { table: [['Data', 'Tipus', 'Fons', 'Particip.', 'Preu', 'Import'], ...inY.map(t => [D(t.d), TYPE[t.t], fund(t.f).name + (t.to ? ' > ' + fund(t.to.f).name : ''), num(t.n), `${num(t.px, 4, 2)} ${fund(t.f).ccy}`, money(paid(t))])], w: [.13, .11, .34, .13, .14, .15], right: [3, 4, 5], head: true }] : []),
@@ -134,6 +135,7 @@ function excel(F) {
   const { txs, S, h, est } = data(), d = x => ({ d: x });
   F.download(F.makeXlsx([{ name: 'Moviments', rows: [['Data', 'Cartera', 'Tipus', 'Fons', 'ISIN', 'Participacions', 'Preu', 'Divisa', 'Canvi', 'Comissió', 'Import (€)', 'Cap al fons', 'Participacions rebudes', 'Etiquetes', 'Nota'], ...sortTx(txs).map(t => [d(t.d), db.ports.find(p => p.id === t.p)?.name, t.open ? 'Posició inicial' : TYPE[t.t], fund(t.f).name, fund(t.f).isin, t.n, t.px, fund(t.f).ccy, t.fx || 1, t.fee || 0, +paid(t).toFixed(2), t.to ? fund(t.to.f).name : '', t.to?.n ?? '', (t.tags || []).join(', '), t.note || ''])] },
     { name: 'Fons', rows: [['Fons', 'ISIN', 'Participacions', 'Últim valor', 'Divisa', 'Data del valor', 'Cost (€)', 'Valor (€)', 'Guany (€)', 'Guany cobrat (€)', 'Comissió anual (%)'], ...Object.entries(S.funds).map(([f, x]) => [fund(f).name, fund(f).isin, x.n, x.px, fund(f).ccy, x.d ? d(x.d) : '', +x.cost.toFixed(2), +x.value.toFixed(2), +x.gain.toFixed(2), +x.realized.toFixed(2), terOf(f)])] },
+    ...(db.costs.length ? [{ name: 'Comissions', rows: [['Data', 'Cartera', 'Concepte', 'Import (€)'], ...costsOf(txs).map(c => [d(c.d), db.ports.find(p => p.id === c.p)?.name, c.name, c.eur])] }] : []),
     { name: est ? 'Evolució estimada' : 'Evolució', rows: [['Data', 'Valor (€)', 'Cost (€)', 'Guany (€)'], ...h.map(p => [d(p.d), +p.value.toFixed(2), +p.cost.toFixed(2), +p.gain.toFixed(2)])] }]), `proinversio-${today()}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 

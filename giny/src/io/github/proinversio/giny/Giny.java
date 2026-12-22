@@ -43,9 +43,9 @@ public class Giny extends AppWidgetProvider {
         if (!connectat || !p.contains("valor")) {
             v.setTextViewText(R.id.valor, "ProInversió"); v.setTextColor(R.id.dia, c.getColor(R.color.tinta2)); v.setTextViewText(R.id.dia, connectat ? "Carregant…" : "Toca per connectar-lo"); v.setTextViewText(R.id.peu, avis == null ? "" : avis); return v;
         }
-        double valor = num(p, "valor"), cost = num(p, "cost"), dia = num(p, "dia"), abans = num(p, "anterior"); boolean amaga = p.getBoolean("amaga", false);
+        double valor = num(p, "valor"), cost = num(p, "cost"), dia = num(p, "dia"), abans = num(p, "anterior"); double guany = valor - cost - num(p, "despeses"); boolean amaga = p.getBoolean("amaga", false);
         NumberFormat e = NumberFormat.getCurrencyInstance(CA), t = NumberFormat.getPercentInstance(CA); t.setMinimumFractionDigits(2); t.setMaximumFractionDigits(2); e.setCurrency(java.util.Currency.getInstance("EUR"));
-        String pd = abans > 0 ? signe(dia) + t.format(dia / abans) : "", total = cost > 0 ? signe(valor - cost) + t.format(valor / cost - 1) : "";
+        String pd = abans > 0 ? signe(dia) + t.format(dia / abans) : "", total = cost > 0 ? signe(guany) + t.format(guany / cost) : "";
         v.setTextViewText(R.id.valor, amaga ? "Guany " + total : e.format(valor));
         v.setTextViewText(R.id.dia, abans <= 0 ? "Sense canvis" : amaga ? pd + " últim dia" : signe(dia) + e.format(dia) + "  " + pd);
         v.setTextColor(R.id.dia, c.getColor(dia > .004 ? R.color.puja : dia < -.004 ? R.color.baixa : R.color.tinta2));

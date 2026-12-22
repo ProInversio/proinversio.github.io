@@ -4,7 +4,7 @@ import { iso, addDays } from './core.js';
 const K = 'proinvest:v1', Q = 'proinvest:preus:v1';
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 export const uid = () => crypto.randomUUID().slice(0, 8);
-export const blank = () => ({ app: 'proinvest', v: 1, ports: [], funds: {}, txs: [], rules: [], goals: [], accounts: [], ui: { port: 'all', hide: false } });
+export const blank = () => ({ app: 'proinvest', v: 1, ports: [], funds: {}, txs: [], rules: [], goals: [], accounts: [], costs: [], ui: { port: 'all', hide: false } });
 export let db = { ...blank(), ...read(K, {}) };
 export let cache = read(Q, {});
 // L'avís diari s'executa sense accés a localStorage: se li deixa una còpia a la memòria cau del navegador.
@@ -17,7 +17,7 @@ export async function loadMirror() {
   db = { ...blank(), ...await get('db') }; cache = await get('cache') || {};
 }
 // Cada registre porta l'hora de l'últim canvi, per poder fusionar dispositius.
-const records = o => { const r = {}; for (const p of o.ports) r['p:' + p.id] = p; for (const k in o.funds) r['f:' + k] = o.funds[k]; for (const t of o.txs) r['t:' + t.id] = t; for (const [c, l] of [['r:', o.rules], ['g:', o.goals], ['a:', o.accounts]]) for (const x of l || []) r[c + x.id] = x; return r; };
+const records = o => { const r = {}; for (const p of o.ports) r['p:' + p.id] = p; for (const k in o.funds) r['f:' + k] = o.funds[k]; for (const t of o.txs) r['t:' + t.id] = t; for (const [c, l] of [['r:', o.rules], ['g:', o.goals], ['a:', o.accounts], ['c:', o.costs]]) for (const x of l || []) r[c + x.id] = x; return r; };
 let seen = Object.fromEntries(Object.entries(records(db)).map(([k, v]) => [k, JSON.stringify(v)]));
 function stamp() {
   const r = records(db), st = db.stamps ??= {}, now = Date.now();
@@ -30,7 +30,7 @@ export function adopt({ rec, st }) {
   db.ports = pick('p').map(k => rec[k]); db.funds = Object.fromEntries(pick('f').map(k => [k.slice(2), rec[k]]));
   const P = new Set(db.ports.map(p => p.id)), okF = f => f in db.funds;
   db.txs = pick('t').map(k => rec[k]).filter(t => P.has(t.p) && okF(t.f) && (!t.to || okF(t.to.f))); db.rules = pick('r').map(k => rec[k]).filter(r => P.has(r.p));
-  db.goals = pick('g').map(k => rec[k]); db.accounts = pick('a').map(k => rec[k]);
+  db.goals = pick('g').map(k => rec[k]); db.accounts = pick('a').map(k => rec[k]); db.costs = pick('c').map(k => rec[k]).filter(c => P.has(c.p));
   db.stamps = st; seen = Object.fromEntries(Object.entries(records(db)).map(([k, v]) => [k, JSON.stringify(v)])); store();
 }
 export const hooks = { saved: null };
@@ -45,18 +45,19 @@ export function checkBackup(o) {
   const P = new Set(o.ports.map(p => p.id)), F = o.funds;
   for (const t of o.txs) if (!P.has(t.p) || !F[t.f] || !['buy', 'sell', 'transfer'].includes(t.t) || !day(t.d) || !num(t.n) || !num(t.px)
     || (t.t === 'transfer' && !(F[t.to?.f] && num(t.to.n)))) throw Error('La còpia té algun moviment malmès i no s\'ha carregat.');
+  if (o.costs != null && !(Array.isArray(o.costs) && o.costs.every(c => P.has(c.p) && day(c.d) && num(c.eur)))) throw Error('La còpia té alguna comissió malmesa i no s\'ha carregat.');
   return o;
 }
 const list = x => Array.isArray(x) ? x : [];
-export function restore(o) { checkBackup(o); db = { ...blank(), stamps: db.stamps, sync: db.sync, ports: o.ports, funds: o.funds, txs: o.txs, rules: list(o.rules), goals: list(o.goals), accounts: list(o.accounts), ui: { ...db.ui, port: o.ports.length === 1 ? o.ports[0].id : 'all' } }; save(); }
+export function restore(o) { checkBackup(o); db = { ...blank(), stamps: db.stamps, sync: db.sync, ports: o.ports, funds: o.funds, txs: o.txs, rules: list(o.rules), goals: list(o.goals), accounts: list(o.accounts), costs: list(o.costs), ui: { ...db.ui, port: o.ports.length === 1 ? o.ports[0].id : 'all' } }; save(); }
 
 /** Afegeix els moviments d'un fitxer sense tocar la resta; els que tenen el mateix id se substitueixen. */
 export function combine(o, dry) {
   checkBackup(o); const ids = new Set(o.txs.map(t => t.id)), P = new Set(o.txs.map(t => t.p)), rep = db.txs.filter(t => ids.has(t.id)).length;
-  const n = { rep, add: o.txs.length - rep, old: db.txs.filter(t => P.has(t.p) && !ids.has(t.id)).length }; if (dry) return n;
+  const n = { rep, add: o.txs.length - rep, old: db.txs.filter(t => P.has(t.p) && !ids.has(t.id)).length, costs: list(o.costs).filter(c => !db.costs.some(x => x.id === c.id)).length }; if (dry) return n;
   for (const p of o.ports) if (!db.ports.some(x => x.id === p.id)) db.ports.push(p);
   for (const k in o.funds) db.funds[k] ??= o.funds[k];
-  db.txs = [...db.txs.filter(t => !ids.has(t.id)), ...o.txs]; save(); return n;
+  db.txs = [...db.txs.filter(t => !ids.has(t.id)), ...o.txs]; const cs = list(o.costs), cid = new Set(cs.map(c => c.id)); db.costs = [...db.costs.filter(c => !cid.has(c.id)), ...cs]; save(); return n;
 }
 
 export async function api(path, params, body) {

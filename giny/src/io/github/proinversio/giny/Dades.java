@@ -30,7 +30,7 @@ import org.json.JSONObject;
 /** Llegeix les dades sincronitzades (xifrades) i en calcula el valor. Sense res d'Android, per poder-ho provar a l'ordinador. */
 final class Dades {
     static final String SERVEI = "https://proinversio-preus.ferro-app.workers.dev";
-    double valor, cost, dia, anterior;
+    double valor, cost, despeses, dia, anterior;
     String data = "";
 
     private static byte[] sha(String s) throws Exception { return MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8")); }
@@ -102,6 +102,7 @@ final class Dades {
 
     static Dades calcula(JSONObject rec) throws Exception {
         Dades r = new Dades(); Calendar c = Calendar.getInstance(); c.add(Calendar.DAY_OF_MONTH, -20); String des = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.getTime()), avui = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        for (Iterator<String> it = rec.keys(); it.hasNext(); ) { String k = it.next(); if (k.startsWith("c:")) r.despeses += rec.getJSONObject(k).optDouble("eur", 0); }
         Map<String, TreeMap<String, Double>> canvis = new HashMap<>();
         for (Posicio p : posicions(rec).values()) {
             TreeMap<String, Double> fx = new TreeMap<>(); fx.put(avui, 1.0);

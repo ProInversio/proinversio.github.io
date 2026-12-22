@@ -13,6 +13,11 @@ export const fxAt = (c, d) => {
 };
 export const quote = (f, d) => { const p = at(prices(f), d) || prices(f)[0]; return p ? p[1] * fxAt(fund(f).ccy, d) : 0; };
 
+/** Comissions cobrades al compte (gestió, custòdia) de les carteres d'aquests moviments, des que comencen. */
+export function costsOf(txs, day = '9999') {
+  const first = {}; for (const t of txs) if (!(first[t.p] <= t.d)) first[t.p] = t.d;
+  return db.costs.filter(c => c.p in first && c.d >= first[c.p] && c.d <= day).sort((a, b) => a.d < b.d ? -1 : 1);
+}
 /** Els lots no es barregen entre carteres: el FIFO es calcula per cartera i després se suma. */
 export function summary(txs, day) {
   const S = { value: 0, cost: 0, realized: 0, day: 0, prev: 0, invested: 0, flows: [], funds: {}, short: false };
@@ -29,10 +34,16 @@ export function summary(txs, day) {
     x.day = real ? x.n * (quote(f, last[0]) - quote(f, prev[0])) : 0; x.dayPct = real ? quote(f, last[0]) / quote(f, prev[0]) - 1 : null;
     S.value += x.value; S.cost += x.cost; S.day += x.day; if (real) S.prev += x.value - x.day;
   }
-  S.gain = S.value - S.cost; S.total = S.gain + S.realized;
+  // Una comissió és diner que has posat i ja no tens: compta com a aportació i es resta del guany.
+  S.fees = 0; for (const x of costsOf(txs, day)) { S.fees += x.eur; S.invested += x.eur; S.flows.push([x.d, -x.eur]); }
+  S.gain = S.value - S.cost - S.fees; S.total = S.gain + S.realized;
   return S;
 }
 export function history(txs, day) {
+  const h = merged(txs, day), cs = costsOf(txs, day); if (!cs.length) return h;
+  let i = 0, sum = 0; return h.map(p => { let now = 0; while (i < cs.length && cs[i].d <= p.d) now += cs[i++].eur; sum += now; return { ...p, gain: p.gain - sum, flow: p.flow + now }; });
+}
+function merged(txs, day) {
   const by = [...new Set(txs.map(t => t.p))].map(p => series(txs.filter(t => t.p === p), quote, day));
   if (by.length < 2) return by[0] || [];
   const ds = [...new Set(by.flatMap(s => s.map(x => x.d)))].sort(), ix = by.map(() => -1);

@@ -47,6 +47,7 @@ function render() {
       <div><div class="k">Guany</div><div class="v ${dir(S.gain)}"><span>${sgn(S.gain)}</span> <span>${pct(S.gain / S.cost)}</span></div></div>
       <div><div class="k">Últim dia</div><div class="v ${dir(S.day)}">${S.prev ? `<span>${sgn(S.day)}</span> <span>${pct(S.day / S.prev)}</span>` : '–'}</div></div>
       <div><div class="k">Cost de compra</div><div class="v">${eur(S.cost)}</div></div>
+      ${S.fees > .005 ? `<div><div class="k">Comissions pagades</div><div class="v">${sgn(-S.fees)}</div></div>` : ''}
       ${Math.abs(S.realized) > .005 ? `<div><div class="k">Guany ja cobrat</div><div class="v ${dir(S.realized)}">${sgn(S.realized)}</div></div>` : ''}
     </div></section>
   <div class="cols"><div><section class="card"><div class="row"><h2>Evolució</h2>${seg([['gain', 'Guany'], ['value', 'Valor'], ['index', 'Índex']], view.mode, 'mode', 'Què es mostra')}</div>
@@ -111,7 +112,17 @@ function txList(txs) {
   return `<div class="row"><h2>${txs.length} moviments</h2><button class="btn" data-import>Importa</button></div>
   <input type="search" id="q" value="${esc(view.q)}" placeholder="Busca fons, notes o #etiquetes" aria-label="Busca moviments" style="margin-top:12px">
   <div class="two"><select id="qy" aria-label="Any" style="margin-top:8px">${opt('', 'Tots els anys', view.year)}${ys.map(y => opt(y, y, view.year)).join('')}</select><select id="qt" aria-label="Tipus" style="margin-top:8px">${opt('', 'Tots els tipus', view.type)}${Object.entries(TYPE).map(([k, n]) => opt(k, n, view.type)).join('')}</select></div>
-  <ul class="list" id="ql">${txRows(found(txs))}</ul><p class="note">A les compres, el guany és el d'avui respecte del que vas pagar.</p>`;
+  <ul class="list" id="ql">${txRows(found(txs))}</ul><p class="note">A les compres, el guany és el d'avui respecte del que vas pagar.</p>
+  <div class="row sp"><h2>Comissions del compte</h2><button class="btn" data-cost="+">Afegeix</button></div><p class="note">La gestió i la custòdia que et cobren a part. Es resten del guany, de la TIR i del gràfic.</p>
+  <ul class="list">${db.costs.filter(c => db.ui.port === 'all' || c.p === db.ui.port).sort((x, y) => x.d < y.d ? 1 : -1).map(c => `<li><button class="item" data-cost="${esc(c.id)}"><span class="n">${esc(c.name)}</span><span class="r v">${sgn(-c.eur)}</span><span class="s">${date(c.d)}</span></button></li>`).join('')}</ul>`;
+}
+function costForm(id) {
+  const c = db.costs.find(x => x.id === id) || { p: realPort(), name: 'Comissió de gestió', d: today(), eur: null };
+  show(c.id ? 'Edita la comissió' : 'Comissió del compte', `<form id="cf"><label>Cartera<select name="p">${db.ports.map(p => `<option value="${esc(p.id)}" ${p.id === c.p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label><label>Concepte<input name="name" value="${esc(c.name)}" required></label>
+    <div class="two"><label>Import, amb IVA (€)<input name="eur" inputmode="decimal" autocomplete="off" value="${c.eur == null ? '' : num(c.eur, 2)}" required></label><label>Data<input type="date" name="d" value="${c.d}" max="${today()}" required></label></div><p class="err" role="alert" hidden></p><div class="acts">${c.id ? '<button type="button" class="btn d" id="cd">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>`);
+  $('#cf').onsubmit = e => { e.preventDefault(); const F = e.target.elements, v = parseNum(F.eur.value); if (!(v > 0)) return say('L\'import ha de ser més gran que zero.');
+    const o = { id: c.id || uid(), p: F.p.value, name: F.name.value.trim(), d: F.d.value, eur: v }; db.costs = c.id ? db.costs.map(x => x.id === o.id ? o : x) : [...db.costs, o]; changed('Desat'); };
+  if (c.id) $('#cd').onclick = () => { db.costs = db.costs.filter(x => x.id !== c.id); changed('Comissió esborrada'); };
 }
 const share = v => pct(v).replace('+', '');
 function split(rows, total) {
@@ -286,7 +297,7 @@ function portForm(id) {
     <label style="color:var(--ink);font-size:16px"><input type="checkbox" name="pen" ${p?.pension ? 'checked' : ''}>És un pla de pensions</label>
     <div class="acts">${p ? '<button type="button" class="btn d" id="dp">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>`);
   $('#pf').onsubmit = e => { e.preventDefault(); const name = e.target.elements.n.value.trim(); if (!name) return; const pension = e.target.elements.pen.checked; if (p) Object.assign(p, { name, pension }); else { const k = uid(); db.ports.push({ id: k, name, pension }); db.ui.port = k; } changed(); };
-  if (p) $('#dp').onclick = e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = n ? `Segur? S'esborraran ${n} moviments` : 'Segur? Esborra'; return; } db.txs = db.txs.filter(t => t.p !== id); db.rules = db.rules.filter(r => r.p !== id); db.ports = db.ports.filter(x => x.id !== id); changed('Cartera esborrada'); };
+  if (p) $('#dp').onclick = e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = n ? `Segur? S'esborraran ${n} moviments` : 'Segur? Esborra'; return; } db.txs = db.txs.filter(t => t.p !== id); db.rules = db.rules.filter(r => r.p !== id); db.costs = db.costs.filter(c => c.p !== id); db.ports = db.ports.filter(x => x.id !== id); changed('Cartera esborrada'); };
 }
 
 function importSheet() {
@@ -380,7 +391,7 @@ function restoreFile() {
   const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json';
   i.onchange = async () => { try { const o = JSON.parse(await i.files[0].text());
     if (o.combina) { const n = combine(o, true);
-      show('Afegeix els moviments', `<p>S'hi afegiran <b>${n.add}</b> moviments${n.rep ? ` i se'n substituiran ${n.rep}` : ''}. La resta de les teves dades no canvia.</p>${n.old ? `<div class="warn">En aquestes carteres ja hi ha ${n.old} moviments més. Si són compres que també surten al fitxer, quedaran duplicades: revisa-ho abans.</div>` : ''}<div class="acts"><button class="btn" data-close>Cancel·la</button><button class="btn p" id="ro">Afegeix-los</button></div>`);
+      show('Afegeix els moviments', `<p>S'hi afegiran <b>${n.add}</b> moviments${n.rep ? ` i se'n substituiran ${n.rep}` : ''}${n.costs ? `, i ${n.costs} comissions del compte` : ''}. La resta de les teves dades no canvia.</p>${n.old ? `<div class="warn">En aquestes carteres ja hi ha ${n.old} moviments més. Si són compres que també surten al fitxer, quedaran duplicades: revisa-ho abans.</div>` : ''}<div class="acts"><button class="btn" data-close>Cancel·la</button><button class="btn p" id="ro">Afegeix-los</button></div>`);
       $('#ro').onclick = () => { combine(o); close(); render(); toast('Moviments afegits'); update(true); }; return; }
     const go = () => { restore(o); close(); render(); toast('Còpia carregada'); update(true); };
     if (!db.txs.length) return go();
@@ -469,7 +480,7 @@ async function update(force) {
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (b.type === 'submit' && b.form) return;
-  if (d.tool) openTool(d.tool); else if (d.goal) goalForm(d.goal); else if (d.account) accountForm(d.account); else if ('seen' in d) { view.notes = []; render(); }
+  if (d.tool) openTool(d.tool); else if (d.goal) goalForm(d.goal); else if (d.account) accountForm(d.account); else if (d.cost) costForm(d.cost); else if ('seen' in d) { view.notes = []; render(); }
   else if (d.port) { db.ui.port = d.port; save(); render(); }
   else if ('newport' in d) portForm(); else if (d.editport) portForm(d.editport);
   else if (d.mode) { view.mode = d.mode; render(); } else if (d.range) { view.range = d.range; render(); } else if (d.tab) { view.tab = d.tab; render(); }

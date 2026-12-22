@@ -52,3 +52,7 @@ test('ingressar, retirar i ajuntar comptes', () => {
   assert.equal(T.moveCash(bal, '2026-03-01', 100)[2][1], 1600); assert.equal(T.moveCash(bal, '2025-01-01', 50)[0][1], 1050);
   assert.deepEqual(T.joinCash([['2026-01-01', 4000]], [['2026-02-01', 600], ['2026-03-01', 700]]), [['2026-01-01', 4000], ['2026-02-01', 4600], ['2026-03-01', 4700]]);
 });
+test('una aportació molt més gran que el que hi havia no fa cap salt de rendiment', () => {
+  const g = T.growth([{ d: '2026-01-01', value: 3, flow: 3 }, { d: '2026-01-02', value: 1514, flow: 1504 }, { d: '2026-01-05', value: 1529.14, flow: 0 }]);
+  assert.ok(Math.abs(g[1][1] / 100 - 1514 / 1507) < 1e-9); assert.ok(Math.abs(g[2][1] / g[1][1] - 1.01) < 1e-9);
+});

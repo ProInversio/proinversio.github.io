@@ -21,10 +21,12 @@ export async function compose(day) {
   const S = summary(db.txs, day), freq = db.ui.freq || 'd', wd = new Date(day + 'T12:00:00Z').getUTCDay(), lines = []; let title = 'ProInversió';
   const d = Object.values(S.funds).filter(x => x.n > 0 && x.dayPct != null).map(x => x.d).sort().at(-1);
   const amount = (g, p) => db.ui.hide ? pct(p) : `${signed(g)} (${pct(p)})`;
-  if (freq.includes('d') && wd % 6 && S.prev) title = `${db.ui.hide ? 'Últim dia: ' : ''}${amount(S.day, S.day / S.prev)}`;
+  // Els festius no surten valors: no es torna a anunciar el guany que ja es va dir un altre dia.
+  const told = await mirrorGet('told'), old = d && told?.d === d && told.day < day; if (d && !old) await mirrorPut('told', { d, day });
+  if (freq.includes('d') && wd % 6 && S.prev) title = old ? 'Avui no hi ha valors nous' : `${db.ui.hide ? 'Últim dia: ' : ''}${amount(S.day, S.day / S.prev)}`;
   if (S.value) lines.push(`${db.ui.hide ? `Guany total ${pct(S.gain / S.cost)}` : `Total ${money(S.value)}, guany ${signed(S.gain)}`}.${d ? ` Valors del ${date(d)}`.replace(/\.?$/, '.') : ''}`);
-  const period = (name, from) => { const g = gained(db.txs, from, day); if (!g?.base) return; const s = `${name}: ${amount(g.gain, g.gain / g.base)}`; if (title === 'ProInversió') title = s; else lines.unshift(s + '.'); };
-  if (freq.includes('m') && day.endsWith('-01')) period('Últim mes', addDays(day, -1).slice(0, 8) + '01');
+  const period = (name, from) => { const g = gained(db.txs, from, day); if (!g?.base) return; const s = `${name}: ${amount(g.gain, g.gain / g.base)}`; if (title === 'ProInversió' || old && title.startsWith('Avui no')) title = s; else lines.unshift(s + '.'); };
+  if (freq.includes('m') && day.endsWith('-01')) period('Últim mes', addDays(addDays(day, -1).slice(0, 8) + '01', -1));
   if (freq.includes('w') && wd === 1) period('Última setmana', addDays(day, -7));
   lines.unshift(...reminders(day).map(x => x + '.'), ...(await newAlerts()).map(x => x + '.'));
   return { title, body: lines.join('\n') || 'Obre l\'app per veure el balanç d\'avui.' };

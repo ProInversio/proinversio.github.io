@@ -45,7 +45,9 @@ export function growth(pts) {
   let v = 100, prev = null; const out = [];
   for (const p of pts) {
     const f = p.flow || 0;
-    if (prev > EPS) v *= (p.value - f) / prev; else if (f > EPS && p.value > EPS) v *= p.value / f;
+    // Si entra molt més del que hi havia, una petita diferència de preu o de comissió semblaria un salt enorme.
+    const big = f > prev && Math.abs((p.value - f) / prev - 1) > .12;
+    if (prev > EPS) v *= big ? p.value / (prev + f) : (p.value - f) / prev; else if (f > EPS && p.value > EPS) v *= p.value / f;
     out.push([p.d, v]); prev = p.value;
   }
   return out;

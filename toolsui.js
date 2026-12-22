@@ -36,7 +36,7 @@ function months() {
   const { idx, est } = data(), M = T.byMonth(idx), ys = Object.keys(M).sort().reverse(), names = Array.from({ length: 12 }, (_, i) => new Date(2026, i, 1).toLocaleDateString('ca-ES', { month: 'long' }));
   const cell = v => v == null ? '<td></td>' : `<td style="background:color-mix(in oklab,var(--${v < 0 ? 'f8' : 's1'}) ${Math.min(60, Math.round(Math.abs(v) * 700))}%,var(--card))">${num(v * 100, 1, 1)}</td>`;
   show('Rendiment per mesos', `<p class="note" style="margin-top:0">${term('rend')} de cada mes, en %. Blau si va pujar i vermell si va baixar.</p>${est ? EST : ''}
-    ${ys.length ? `<div class="scroll"><table class="heat"><thead><tr><th></th>${ys.map(y => `<th>${y}</th>`).join('')}</tr></thead><tbody>${names.map((n, i) => `<tr><th>${n}</th>${ys.map(y => cell(M[y].m[i])).join('')}</tr>`).join('')}</tbody><tfoot><tr><th>Any</th>${ys.map(y => cell(M[y].total)).join('')}</tr></tfoot></table></div>` : '<p class="note">Encara no hi ha prou dies.</p>'}`);
+    ${ys.length ? `<div class="scroll"><table class="heat"><thead><tr><th>Mes</th>${ys.map(y => `<th>${y}</th>`).join('')}</tr></thead><tbody>${names.map((n, i) => `<tr><th>${n}</th>${ys.map(y => cell(M[y].m[i])).join('')}</tr>`).join('')}</tbody><tfoot><tr><th>Any</th>${ys.map(y => cell(M[y].total)).join('')}</tr></tfoot></table></div>` : '<p class="note">Encara no hi ha prou dies.</p>'}`);
 }
 function origin() {
   const { S, ids } = data(), div = f => { const x = S.funds[f]; return fund(f).ccy === 'EUR' ? 0 : T.currencyGain(x.lots, x.px, fxAt(fund(f).ccy, today())); }, d = ids.reduce((a, f) => a + div(f), 0), m = S.gain + S.fees - d, of = v => S.cost ? `${pct(v / S.cost)} del que has posat` : '';
@@ -140,7 +140,7 @@ function excel(F) {
   const { txs, S, h, est } = data(), d = x => ({ d: x });
   F.download(F.makeXlsx([{ name: 'Moviments', rows: [['Data', 'Cartera', 'Tipus', 'Fons', 'ISIN', 'Participacions', 'Preu', 'Divisa', 'Canvi', 'Comissió', 'Import (€)', 'Cap al fons', 'Participacions rebudes', 'Etiquetes', 'Nota'], ...sortTx(txs).map(t => [d(t.d), db.ports.find(p => p.id === t.p)?.name, t.open ? 'Posició inicial' : TYPE[t.t], fund(t.f).name, fund(t.f).isin, t.n, t.px, fund(t.f).ccy, t.fx || 1, t.fee || 0, +paid(t).toFixed(2), t.to ? fund(t.to.f).name : '', t.to?.n ?? '', (t.tags || []).join(', '), t.note || ''])] },
     { name: 'Fons', rows: [['Fons', 'ISIN', 'Participacions', 'Últim valor', 'Divisa', 'Data del valor', 'Cost (€)', 'Valor (€)', 'Guany (€)', 'Guany cobrat (€)', 'Comissió anual (%)'], ...Object.entries(S.funds).map(([f, x]) => [fund(f).name, fund(f).isin, x.n, x.px, fund(f).ccy, x.d ? d(x.d) : '', +x.cost.toFixed(2), +x.value.toFixed(2), +x.gain.toFixed(2), +x.realized.toFixed(2), terOf(f)])] },
-    ...(db.costs.length ? [{ name: 'Comissions', rows: [['Data', 'Cartera', 'Concepte', 'Import (€)'], ...costsOf(txs).map(c => [d(c.d), db.ports.find(p => p.id === c.p)?.name, c.name, c.eur])] }] : []),
+    ...(costsOf(txs).length ? [{ name: 'Comissions', rows: [['Data', 'Cartera', 'Concepte', 'Import (€)'], ...costsOf(txs).map(c => [d(c.d), db.ports.find(p => p.id === c.p)?.name, c.name, c.eur])] }] : []),
     { name: est ? 'Evolució estimada' : 'Evolució', rows: [['Data', 'Valor (€)', 'Cost (€)', 'Guany (€)'], ...h.map(p => [d(p.d), +p.value.toFixed(2), +p.cost.toFixed(2), +p.gain.toFixed(2)])] }]), `proinversio-${today()}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 

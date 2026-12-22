@@ -76,6 +76,11 @@ export function combine(o, dry) {
 }
 
 export async function api(path, params, body) {
+  // Les consultes es repeteixen un cop: el servei de preus de vegades falla un moment.
+  if (!body) try { return await call(path, params); } catch (e) { if (globalThis.navigator?.onLine === false) throw e; await new Promise(r => setTimeout(r, 900)); }
+  return call(path, params, body);
+}
+async function call(path, params, body) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 25000);
   try {
     const r = await fetch(`${PRICE_API}/${path}?${new URLSearchParams(params)}`, { signal: c.signal, ...(body && { method: 'POST', body: JSON.stringify(body) }) });

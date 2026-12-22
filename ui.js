@@ -1,7 +1,7 @@
 // Peces compartides per totes les pantalles.
 import { iso, addDays } from './core.js';
 import { db, cache, save, keep } from './store.js';
-import { fund, prices } from './calc.js';
+import { fund, prices, since } from './calc.js';
 import { esc, money, signed, date, num } from './format.js';
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const sheet = $('#sheet');
@@ -17,6 +17,12 @@ export const RANGES = { '1S': 7, '1M': 31, '6M': 183, '1A': 366, 'Max': 1e5 };
 export const TYPE = { buy: 'Compra', sell: 'Venda', transfer: 'Traspàs' };
 export const mine = () => db.txs.filter(t => ['all', 'watch'].includes(db.ui.port) || t.p === db.ui.port);
 export const cut = (pts, r) => { const from = addDays(today(), -Math.min(RANGES[r], 40000)); return pts.filter(p => p.d >= from); };
+/** Aclareix des de quan es compta quan alguna cartera comença amb un saldo i no amb les compres. */
+export function sinceNote(txs) {
+  const d = since(txs); if (!d) return '';
+  const late = new Set(txs.filter(t => t.open === 'saldo').map(t => t.p)), some = txs.some(t => !late.has(t.p));
+  return some ? ` ${db.ports.filter(p => late.has(p.id)).map(p => p.name).join(' i ')}: es compta des del ${date(d)}, quan comencen les seves dades.` : ` Des del ${date(d)}, quan comencen les dades.`;
+}
 export const pensions = () => new Set(db.ports.filter(p => p.pension).map(p => p.id));
 const tst = $('#toast');
 /** Missatge breu. Amb undo, porta un botó per desfer i dura més. Amb una finestra oberta ha d'anar a dins per poder-se prémer. */

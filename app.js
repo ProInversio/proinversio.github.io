@@ -6,7 +6,7 @@ import { sync, join, newCode, validCode } from './sync.js';
 import { lineChart } from './chart.js';
 import { esc, money, eur0, num, signed, pct, date, dir } from './format.js';
 import { VERSION } from './config.js';
-import { $, $$, sheet, view, today, col, colorOf, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, stamp, seg, show, close, on, changed, erasing, term, say } from './ui.js';
+import { $, $$, sheet, view, today, col, colorOf, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, stamp, seg, show, close, on, changed, erasing, term, say, sinceNote } from './ui.js';
 import { toolList, openTool, goalForm, accountForm, cashSheet, renderAccounts, loanForm, cash, homes, debt } from './toolsui.js';
 import { readXlsx, parseStatement, matchFund, navBefore, plan } from './statement.js';
 import { newAlerts } from './notify.js';
@@ -87,7 +87,7 @@ function renderInv() {
     ${view.mode === 'value' ? '<div class="legend"><span><i style="background:var(--s1)"></i>Valor</span><span><i style="background:var(--ink2)"></i>Cost de compra</span></div>' : ''}
     <p class="note" id="dl" hidden>Cada punt és un dia que vas comprar o vendre. <span style="white-space:nowrap">Prem-lo</span> per veure'n l'import.</p>
     ${view.mode !== 'index' && txs.some(guessed) ? '<p class="note"><b>Estimació:</b> com si haguessis tingut tot aquest temps les participacions d\'ara. Amb les compres reals sortirà l\'evolució de debò.</p>' : ''}
-    ${view.mode === 'index' && !txs.some(guessed) ? '<div class="legend"><span><i style="background:var(--s1)"></i>La teva cartera</span><span><i style="background:var(--f2)"></i>Els mateixos diners a l\'índex</span></div>' + (since(txs) ? `<p class="note">${sinceNote(txs)}</p>` : '') : ''}
+    ${view.mode === 'index' && !txs.some(guessed) ? '<div class="legend"><span><i style="background:var(--s1)"></i>La teva cartera</span><span><i style="background:var(--f2)"></i>Els mateixos diners a l\'índex</span></div>' + (since(txs) ? `<p class="note">${esc(sinceNote(txs))}</p>` : '') : ''}
     ${view.mode === 'index' ? `<label>Índex<select id="ix">${Object.entries(INDEXES).map(([k, n]) => `<option value="${k}" ${indexKey() === '_index:' + k ? 'selected' : ''}>${n}</option>`).join('')}${Object.entries(db.funds).filter(([, f]) => f.ccy === 'EUR').map(([k, f]) => `<option value="${esc(k)}" ${indexKey() === k ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>` : ''}
     <div class="row" style="margin-top:10px">${seg(Object.keys(RANGES).map(k => [k, k]), view.range, 'range', 'Període')}</div></section></div>
   <div><section class="card">${fundList(S, open, txs)}</section></div></div>`}`;
@@ -102,7 +102,6 @@ function renderWatch() {
       <span class="s chg">${c(1, 'Últim dia')}${c(31, '1 mes')}${c(183, '6 mesos')}${c(366, '1 any')}</span><span class="s wide">${stamp(f, l?.[0])}</span></button></li>`; }).join('')}</ul><div class="acts" style="margin-top:10px"><button class="btn" data-watchnew>Segueix un fons o cripto</button></div></section>`;
 }
 const indexPrices = () => cache[indexKey()]?.p;
-const sinceNote = txs => since(txs) ? ` Des del ${date(since(txs))}, quan comencen les dades.` : '';
 function drawMain(txs) {
   const el = $('#chart'); if (!el) return;
   const mode = view.mode, h = history(backdate(txs, today()), today()), ax = v => db.ui.hide ? '••' : eur0(v);
@@ -184,7 +183,7 @@ function analysis(S, open, txs) {
     return `<div class="bar"><span>${esc(fund(f).name)}</span><span class="${dir(g)}">${sgn(g)} · ${pct(g / S.funds[f].cost)}</span><div class="t"><div style="left:${l}%;width:${w}%;background:${g < 0 ? 'var(--f8)' : 'var(--s1)'};border-radius:${g < 0 ? '4px 0 0 4px' : '0 4px 4px 0'}"></div></div></div>`; }).join('')}
   <h2 class="sp">Rendibilitat anual (${term('tir')})</h2>
   ${r == null || !long ? `<p class="note">${hasOpen ? 'Es podrà calcular quan hi hagi les compres amb la data real en lloc de la posició inicial.' : 'Es calcula a partir d\'un any d\'historial.'}</p>`
-    : `<p class="mid ${dir(r)}">${pct(r)}</p><p class="note">Interès anual equivalent, tenint en compte quan vas posar cada import.${ri == null ? '' : ` Amb els mateixos diners a ${esc(indexName())} hauria estat ${pct(ri)}.`}${sinceNote(txs)}</p>`}
+    : `<p class="mid ${dir(r)}">${pct(r)}</p><p class="note">Interès anual equivalent, tenint en compte quan vas posar cada import.${ri == null ? '' : ` Amb els mateixos diners a ${esc(indexName())} hauria estat ${pct(ri)}.`}${esc(sinceNote(txs))}</p>`}
   ${taxes()}`;
 }
 function targets(S) {
@@ -216,7 +215,7 @@ main.addEventListener('touchstart', e => {
 main.addEventListener('touchend', e => {
   if (!swipe) return; const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y, quick = Date.now() - swipe.at < 700; swipe = null;
   if (!quick || Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
-  const ids = $$('#ports [data-port]').map(b => b.dataset.port), next = ids[ids.indexOf(db.ui.port) + (dx < 0 ? 1 : -1)]; if (!next) return;
+  const ids = $$('#ports:not([hidden]) [data-port]').map(b => b.dataset.port), next = ids[ids.indexOf(db.ui.port) + (dx < 0 ? 1 : -1)]; if (!next) return;
   db.ui.port = next; save(); render(); $('#ports [aria-pressed=true]').scrollIntoView({ inline: 'center', block: 'nearest' });
   if (!matchMedia('(prefers-reduced-motion:reduce)').matches) main.animate([{ transform: `translateX(${dx < 0 ? 40 : -40}px)`, opacity: .3 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
 }, { passive: true });
@@ -477,7 +476,7 @@ function settingsSheet() {
   $('#exp').onclick = saveCopy;
 }
 function saveCopy() {
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(backup(), null, 1)], { type: 'application/json' })); a.download = `proinvest-${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(backup(), null, 1)], { type: 'application/json' })); a.download = `proinversio-${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   db.ui.saved = Date.now(); save(); render(); toast('Còpia desada a les baixades');
 }
 async function pushPanel() {
@@ -499,8 +498,8 @@ function restoreFile() {
       show(o.txs.length ? 'Afegeix els moviments' : 'Afegeix-ho a l\'app', `<p>${!o.txs.length ? `S'hi afegirà: ${n.own.map(esc).join(', ')}` : n.add ? `S'hi afegiran <b>${n.add}</b> moviments${n.rep ? ` i se'n substituiran ${n.rep}` : ''}` : `Els ${n.rep} moviments ja hi són i es posaran al dia`}${n.costs ? `, i ${n.costs} comissions del compte` : ''}. La resta de les teves dades no canvia.</p>${n.old ? `<div class="warn">En aquestes carteres ja hi ha ${n.old} moviments més. Si són compres que també surten al fitxer, quedaran duplicades: revisa-ho abans.</div>` : ''}<div class="acts"><button class="btn" data-close>Cancel·la</button><button class="btn p" id="ro">Afegeix-los</button></div>`);
       $('#ro').onclick = () => { combine(o); close(); render(); toast('Afegit'); update(true); }; return; }
     const go = () => { restore(o); close(); render(); toast('Còpia carregada'); update(true); };
-    if (!db.txs.length) return go();
-    show('Carrega la còpia', `<p>Substituirà els ${db.txs.length} moviments que hi ha ara pels ${o.txs?.length ?? 0} de la còpia.</p><div class="acts"><button class="btn" data-close>Cancel·la</button><button class="btn p" id="ro">Substitueix</button></div>`);
+    const own = db.accounts.length + db.loans.length + db.goals.length; if (!db.txs.length && !own) return go();
+    show('Carrega la còpia', `<p>Substituirà els ${db.txs.length} moviments que hi ha ara pels ${o.txs?.length ?? 0} de la còpia.${own ? ' També canviarà els comptes, la casa, els préstecs i els objectius pels de la còpia.' : ''}</p><div class="acts"><button class="btn" data-close>Cancel·la</button><button class="btn p" id="ro">Substitueix</button></div>`);
     $('#ro').onclick = () => { try { go(); } catch (e) { toast(e.message); } };
   } catch (e) { toast(e instanceof SyntaxError ? 'El fitxer no és una còpia vàlida.' : e.message); } };
   i.click();
@@ -517,7 +516,7 @@ function targetSheet() {
 }
 
 function rulesSheet() {
-  show('Aportacions periòdiques', `<p class="note" style="margin-top:0">Cada mes s'apunta sola la compra, amb el valor liquidatiu d'aquell dia. La pots corregir després si l'import real ha estat un altre.</p>
+  show('Aportacions periòdiques', `<p class="note" style="margin-top:0">Cada mes s'apunta sola la compra, amb el valor liquidatiu que li toca. La pots corregir després si l'import real ha estat un altre.</p>
     <ul class="list">${db.rules.map(r => `<li><button class="item" data-rule="${esc(r.id)}"><span class="n">${r.f === '*' ? 'Repartida pels pesos objectiu' : esc(fund(r.f).name)}</span><span class="r v">${eur(r.eur)}</span><span class="s">Dia ${r.day} · ${esc(db.ports.find(p => p.id === r.p)?.name)}</span></button></li>`).join('')}</ul>
     <div class="acts"><button class="btn p" data-rule="+">Afegeix-ne una</button></div>`);
 }

@@ -5,7 +5,7 @@ import { fund, prices, fxAt, summary, history, backdate, costsOf, guessed, atMar
 import * as T from './tools.js';
 import { lineChart } from './chart.js';
 import { esc, money, eur0, num, pct, date, dir } from './format.js';
-import { $, $$, sheet, view, today, colorOf, col, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, erasing, on, seg, legend, say, show, close, changed, term, WORDS } from './ui.js';
+import { $, $$, sheet, view, today, colorOf, col, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, erasing, on, seg, legend, say, show, close, changed, term, WORDS, sinceNote } from './ui.js';
 
 const share = (v, d = 1) => `${num(v * 100, d, d)} %`, axis = v => db.ui.hide ? '••' : eur0(v);
 const v2 = n => n == null || n === '' ? '' : String(+(+n).toFixed(4)).replace('.', ',');
@@ -87,8 +87,8 @@ async function real() {
   show('Guany real', '<p class="note">Consultant la inflació a l\'INE…</p>'); const node = $('.in', sheet), cpi = await loadCpi(), r = T.inflate(m.flows, cpi); if (!node.isConnected) return;
   if (!r) return show('Guany real', '<p class="note">No s\'ha pogut consultar la inflació. Torna-ho a provar més tard.</p>');
   const g = S.value - r.value, inf = r.value - m.invested;
-  show('Guany real', `<p class="mid ${dir(g)}">${sgn(g)}</p><p style="margin:0">El que has guanyat de debò, un cop descomptada la ${term('infl', 'inflació')}.</p>${kv([[from ? 'Tenies i has posat' : 'Has posat', eur(m.invested), from ? `El que valia el ${date(from)}, més les aportacions` : 'Descomptant-hi el que has retirat'], ['La inflació se n\'ha menjat', eur(inf)], ['Hauries de tenir per no perdre', eur(r.value)], ['Tens', eur(S.value)]])}
-    <p class="note">Amb l'IPC general d'Espanya de l'INE fins al ${date(r.d, { month: 'long', year: 'numeric' })}. El dels mesos següents encara no hi és.${from ? ` Es compta des del ${date(from)}, quan comencen les dades.` : ''}</p>`);
+  show('Guany real', `<p class="mid ${dir(g)}">${sgn(g)}</p><p style="margin:0">El que has guanyat de debò, un cop descomptada la ${term('infl', 'inflació')}.</p>${kv([['Has posat', eur(m.invested), from ? 'Comptant-hi el que ja valia el que tenies en començar les dades' : 'Descomptant-hi el que has retirat'], ['La inflació se n\'ha menjat', eur(inf)], ['Hauries de tenir per no perdre', eur(r.value)], ['Tens', eur(S.value)]])}
+    <p class="note">Amb l'IPC general d'Espanya de l'INE fins al ${date(r.d, { month: 'long', year: 'numeric' })}. El dels mesos següents encara no hi és.${esc(sinceNote(txs))}</p>`);
 }
 
 /* ---------- Costos i impostos ---------- */
@@ -167,7 +167,7 @@ function goals() {
 }
 export function goalForm(id) {
   const g = db.goals.find(x => x.id === id) || { name: '', target: null, p: 'all', monthly: planned('all'), rate: 5 };
-  show(g.id ? 'Edita l\'objectiu' : 'Objectiu nou', `<form id="gf"><label>Nom<input name="name" value="${esc(g.name)}" placeholder="Per exemple, Entrada del pis" required></label><label>Compta amb<select name="p"><option value="all">Tot el patrimoni</option>${db.ports.map(p => `<option value="${esc(p.id)}" ${p.id === g.p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+  show(g.id ? 'Edita l\'objectiu' : 'Objectiu nou', `<form id="gf"><label>Nom<input name="name" value="${esc(g.name)}" placeholder="Per exemple, Entrada del pis" required></label><label>Compta amb<select name="p"><option value="all">Totes les inversions i l'estalvi</option>${db.ports.map(p => `<option value="${esc(p.id)}" ${p.id === g.p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
     <div class="two">${field('target', 'Objectiu (€)', g.target, 'required')}${field('monthly', 'Aportació mensual (€)', g.monthly)}</div>${field('rate', 'Creixement suposat (% anual)', g.rate)}<p class="err" role="alert" hidden></p><div class="acts">${g.id ? '<button type="button" class="btn d" id="gd">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>`, 'goals');
   $('#gf').onsubmit = e => { e.preventDefault(); const F = e.target.elements, o = { id: g.id || uid(), name: F.name.value.trim(), p: F.p.value, target: read(F, 'target'), monthly: Math.max(0, read(F, 'monthly')), rate: read(F, 'rate') };
     if (!(o.target > 0)) return say('L\'objectiu ha de ser més gran que zero.'); if (Math.abs(o.rate) > 50) return say('El creixement ha de ser entre -50 i 50.');
@@ -200,7 +200,7 @@ export function loanForm(id) {
   $('#lf').oninput = info; info();
   if ($('#lx')) { const base = $('#lo').textContent, p0 = T.loanPlan(l, t); $('#lx').onsubmit = e => e.preventDefault(); $('#lx').oninput = () => { const x = parseEur($('#lx').elements.x.value), p = x > 0 && p0 && T.loanPlan(l, t, x); $('#lo').textContent = !p ? base : x >= left ? `L'acabaries de pagar ara i t'estalviaries ${eur(p0.interest)} d'interessos.` : `Acabaries el ${monthYear(p.end)}, ${p0.n - p.n} quotes abans, i t'estalviaries ${eur(p0.interest - p.interest)} d'interessos. ${base.split('. ').at(-1)}`; }; }
   $('#lf').onsubmit = e => { e.preventDefault(); const F = e.target.elements, v = val(F), o = get(F); if (!(v >= 0)) return say('El que queda per pagar no és un número vàlid.'); if (!(o.rate >= 0 && o.rate < 50)) return say('L\'interès ha de ser un percentatge entre 0 i 50.'); if (!(o.pay > 0)) return say('La quota ha de ser més gran que zero.');
-    const n = { ...o, id: l.id || uid(), bal: [...l.bal.filter(b => b[0] < F.d.value), [F.d.value, v]] }; db.loans = l.id ? db.loans.map(x => x.id === n.id ? n : x) : [...db.loans, n]; save(); on.render(); leave(); toast('Desat'); };
+    const same = l.id && F.d.value === t && v === left && ['rate', 'pay', 'day'].every(k => o[k] === l[k]), n = { ...o, id: l.id || uid(), bal: same ? l.bal : [...l.bal.filter(b => b[0] < F.d.value), [F.d.value, v]] }; db.loans = l.id ? db.loans.map(x => x.id === n.id ? n : x) : [...db.loans, n]; save(); on.render(); leave(); toast('Desat'); };
   if (l.id) $('#ld').onclick = e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = 'Segur? Esborra'; return; } const undo = erasing(() => { db.loans = db.loans.filter(x => x.id !== l.id); save(); }, () => { if (sheet.open) wealth(); }); on.render(); leave(); toast('Préstec esborrat', undo); };
 }
 const fromWealth = () => sheet.open && !!$('[data-wealth],[data-up][data-tool=wealth]', sheet);
@@ -255,13 +255,14 @@ export function accountForm(id) {
   $('#af').oninput = info; info();
   $$('[data-rmbal]').forEach(b => b.onclick = () => { db.accounts = db.accounts.map(x => x.id === a.id ? { ...x, bal: x.bal.filter(y => y[0] !== b.dataset.rmbal) } : x); save(); on.render(); accountForm(a.id); toast('Saldo tret', () => { db.accounts = db.accounts.map(x => x.id === a.id ? a : x); save(); on.render(); if (sheet.open) accountForm(a.id); }); });
   $('#af').onsubmit = e => { e.preventDefault(); const F = e.target.elements, v = parseEur(F.v.value); if (isNaN(v)) return say('El saldo no és un número vàlid.'); const r = F.kind.value === HOUSE ? 0 : rate(F); if (isNaN(r)) return say('L\'interès ha de ser un percentatge entre 0 i 30.');
-    const o = { id: a.id || uid(), name: F.name.value.trim(), kind: F.kind.value, bal: [...a.bal.filter(b => b[0] !== F.d.value), r ? [F.d.value, v, T.netRate(r, F.how.value, F.held.checked)] : [F.d.value, v]].sort((x, z) => x[0] < z[0] ? -1 : 1), ...(r && { rate: r, how: F.how.value, held: F.held.checked }) }; db.accounts = a.id ? db.accounts.map(x => x.id === o.id ? o : x) : [...db.accounts, o]; save(); on.render(); leave(); toast('Desat'); if (isHome(o)) loadHousing().then(() => { on.render(); }); };
+    const same = a.id && F.d.value === today() && v === now && (F.kind.value === HOUSE) === isHome(a) && r === (a.rate || 0) && (!r || F.how.value === a.how && F.held.checked === (a.held !== false));
+    const o = { id: a.id || uid(), name: F.name.value.trim(), kind: F.kind.value, bal: same ? a.bal : [...a.bal.filter(b => b[0] !== F.d.value), r ? [F.d.value, v, T.netRate(r, F.how.value, F.held.checked)] : [F.d.value, v]].sort((x, z) => x[0] < z[0] ? -1 : 1), ...(r && { rate: r, how: F.how.value, held: F.held.checked }) }; db.accounts = a.id ? db.accounts.map(x => x.id === o.id ? o : x) : [...db.accounts, o]; save(); on.render(); leave(); toast('Desat'); if (isHome(o)) loadHousing().then(() => { on.render(); }); };
   if (a.id) $('#ad').onclick = e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = 'Segur? Esborra'; return; } const undo = erasing(() => { db.accounts = db.accounts.filter(x => x.id !== a.id); save(); }, () => { if (sheet.open) wealth(); }); on.render(); leave(); toast('Compte esborrat', undo); };
 }
 function wrapped() {
-  const { idx, txs, S, est } = data(), M = T.byMonth(idx), y = Object.keys(M).sort().at(-1); if (!y) return show('Resum de l\'any', '<p class="note">Encara no hi ha prou dies.</p>');
+  const { idx, txs, S, est } = data(), M = T.byMonth(idx), ys = Object.keys(M).sort(), y = today().slice(5, 7) === '01' && ys.at(-2) || ys.at(-1); if (!y) return show('Resum de l\'any', '<p class="note">Encara no hi ha prou dies.</p>');
   const ms = M[y].m.map((v, i) => [i, v]).filter(x => x[1] != null), best = ms.reduce((a, b) => b[1] > a[1] ? b : a), bad = ms.reduce((a, b) => b[1] < a[1] ? b : a), name = i => new Date(2026, i, 1).toLocaleDateString('ca-ES', { month: 'long' });
-  const from = y + '-01-01', star = Object.keys(S.funds).filter(f => S.funds[f].n > EPS).map(f => { const p = cache[f]?.p || [], a = at(p, from) || p[0]; return [f, a ? p.at(-1)[1] / a[1] - 1 : -9]; }).sort((a, b) => b[1] - a[1])[0], n = txs.filter(t => !t.open && t.d.startsWith(y)).length, { worst } = T.drawdown(idx.filter(p => p[0] >= from));
+  const from = y + '-01-01', star = Object.keys(S.funds).filter(f => S.funds[f].n > EPS).map(f => { const p = (cache[f]?.p || []).filter(x => x[0] <= y + '-12-31'), a = at(p, from) || p[0]; return [f, a ? p.at(-1)[1] / a[1] - 1 : -9]; }).sort((a, b) => b[1] - a[1])[0], n = txs.filter(t => !t.open && t.d.startsWith(y)).length, { worst } = T.drawdown(idx.filter(p => p[0] >= from && p[0] <= y + '-12-31'));
   const rows = [['Rendiment', pct(M[y].total)], ['Millor mes', `${name(best[0])}, ${pct(best[1])}`], ['Pitjor mes', `${name(bad[0])}, ${pct(bad[1])}`], star && star[1] > -9 && ['Millor fons', `${fund(star[0]).name}, ${pct(star[1])}`], ['Pitjor caiguda', pct(worst.dd)], n && ['Moviments fets', String(n)]].filter(Boolean);
   show(`El teu ${y}`, `<canvas id="wc" width="1080" height="1350" role="img" aria-label="${esc(rows.map(r => r.join(': ')).join('. '))}"></canvas><p class="note">La imatge no porta cap import, només percentatges.${est ? ' Són una estimació amb les participacions d\'ara.' : ''}</p><div class="acts"><button class="btn p" id="ws">Comparteix la imatge</button></div>`);
   const c = $('#wc'), x = c.getContext('2d'), F = 'Instrument, system-ui, sans-serif'; x.fillStyle = '#1d5b45'; x.fillRect(0, 0, 1080, 1350); x.textBaseline = 'top'; x.fillStyle = '#fff'; x.font = `700 44px ${F}`; x.fillText('ProInversió', 84, 80); x.font = `700 250px ${F}`; x.letterSpacing = '-10px'; x.fillText(y, 72, 150); x.letterSpacing = '0px';

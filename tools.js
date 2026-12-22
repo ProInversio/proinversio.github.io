@@ -8,6 +8,28 @@ export function netRate(pc, how, held) { const r = pc / 100, m = how === 'TIN' ?
 const grown = ([d, v, e], to) => v * (1 + (e || 0)) ** (Math.max(0, Date.parse(to) - Date.parse(d)) / 864e5 / 365);
 /** Saldo d'un compte un dia: l'últim que vas posar ([data, import, creixement anual]) més els interessos des de llavors. */
 export function balanceAt(bal, d) { const b = at(bal, d); return b ? grown(b, d) : 0; }
+/** Valor d'un habitatge: el que vas posar, mogut amb l'índex de preus ([final de trimestre, índex]) des d'aquell trimestre. */
+export function houseAt(bal, idx, d) {
+  const b = at(bal, d); if (!b) return 0; if (!idx?.length) return b[1];
+  const m = +b[0].slice(5, 7), end = `${b[0].slice(0, 4)}-${['03-31', '06-30', '09-30', '12-31'][Math.ceil(m / 3) - 1]}`, from = at(idx, end), to = at(idx, d);
+  return from && to && to[0] > from[0] ? b[1] * to[1] / from[1] : b[1];
+}
+/* Préstecs: saldos ([data, pendent després de la quota]), interès nominal anual en % i quota el dia `day` de cada mes. */
+const nextPay = (d, day) => { let y = +d.slice(0, 4), m = +d.slice(5, 7); for (;;) { const last = new Date(Date.UTC(y, m, 0)).getUTCDate(), p = `${y}-${String(m).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`; if (p > d) return p; if (++m > 12) { m = 1; y++; } } };
+const cents = v => Math.round(v * 100 + 1e-7) / 100;
+const pay = (l, left) => { const i = cents(left * l.rate / 1200); return { i, left: Math.max(0, cents(left + i - l.pay)) }; };
+export function loanAt(l, d) {
+  const b = at(l.bal, d); if (!b) return 0; let left = b[1];
+  for (let p = nextPay(b[0], l.day); p <= d && left > 0; p = nextPay(p, l.day)) left = pay(l, left).left;
+  return left;
+}
+/** Què en queda des d'avui: última quota, interessos i saldo després de cada pagament. null si la quota no cobreix els interessos. */
+export function loanPlan(l, d, extra = 0) {
+  let left = Math.max(0, cents(loanAt(l, d) - extra)), interest = 0, p = d; const pts = [[d, left]];
+  if (left > 0 && !(l.pay > cents(left * l.rate / 1200))) return null;
+  while (left > 0 && pts.length < 1200) { p = nextPay(p, l.day); const x = pay(l, left); interest += x.i; left = x.left; pts.push([p, left]); }
+  return left > 0 ? null : { end: p, interest, n: pts.length - 1, pts };
+}
 /** Interessos acumulats fins a un dia, sumant cada tram entre saldos. */
 export const interest = (bal, d) => bal.reduce((s, b, i) => b[0] > d ? s : s + grown(b, bal[i + 1]?.[0] < d ? bal[i + 1][0] : d) - b[1], 0);
 

@@ -3,8 +3,9 @@ import { PRICE_API } from './config.js';
 import { iso, addDays } from './core.js';
 const K = 'proinvest:v1', Q = 'proinvest:preus:v1';
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+export const HOUSE = 'Habitatge';
 export const uid = () => crypto.randomUUID().slice(0, 8);
-export const blank = () => ({ app: 'proinvest', v: 1, ports: [], funds: {}, txs: [], rules: [], goals: [], accounts: [], costs: [], ui: { port: 'all', hide: false } });
+export const blank = () => ({ app: 'proinvest', v: 1, ports: [], funds: {}, txs: [], rules: [], goals: [], accounts: [], loans: [], costs: [], ui: { port: 'all', hide: false } });
 export let db = { ...blank(), ...read(K, {}) };
 export let cache = read(Q, {});
 // L'avís diari s'executa sense accés a localStorage: se li deixa una còpia a la memòria cau del navegador.
@@ -17,7 +18,7 @@ export async function loadMirror() {
   db = { ...blank(), ...await get('db') }; cache = await get('cache') || {};
 }
 // Cada registre porta l'hora de l'últim canvi, per poder fusionar dispositius.
-const records = o => { const r = {}; for (const p of o.ports) r['p:' + p.id] = p; for (const k in o.funds) r['f:' + k] = o.funds[k]; for (const t of o.txs) r['t:' + t.id] = t; for (const [c, l] of [['r:', o.rules], ['g:', o.goals], ['a:', o.accounts], ['c:', o.costs]]) for (const x of l || []) r[c + x.id] = x; return r; };
+const records = o => { const r = {}; for (const p of o.ports) r['p:' + p.id] = p; for (const k in o.funds) r['f:' + k] = o.funds[k]; for (const t of o.txs) r['t:' + t.id] = t; for (const [c, l] of [['r:', o.rules], ['g:', o.goals], ['a:', o.accounts], ['l:', o.loans], ['c:', o.costs]]) for (const x of l || []) r[c + x.id] = x; return r; };
 let seen = Object.fromEntries(Object.entries(records(db)).map(([k, v]) => [k, JSON.stringify(v)]));
 function stamp() {
   const r = records(db), st = db.stamps ??= {}, now = Date.now();
@@ -30,7 +31,7 @@ export function adopt({ rec, st }) {
   db.ports = pick('p').map(k => rec[k]); db.funds = Object.fromEntries(pick('f').map(k => [k.slice(2), rec[k]]));
   const P = new Set(db.ports.map(p => p.id)), okF = f => f in db.funds;
   db.txs = pick('t').map(k => rec[k]).filter(t => P.has(t.p) && okF(t.f) && (!t.to || okF(t.to.f))); db.rules = pick('r').map(k => rec[k]).filter(r => P.has(r.p));
-  db.goals = pick('g').map(k => rec[k]); db.accounts = pick('a').map(k => rec[k]); db.costs = pick('c').map(k => rec[k]).filter(c => P.has(c.p));
+  db.goals = pick('g').map(k => rec[k]); db.accounts = pick('a').map(k => rec[k]); db.loans = pick('l').map(k => rec[k]); db.costs = pick('c').map(k => rec[k]).filter(c => P.has(c.p));
   db.stamps = st; seen = Object.fromEntries(Object.entries(records(db)).map(([k, v]) => [k, JSON.stringify(v)])); store();
 }
 export const hooks = { saved: null, other: null };
@@ -50,25 +51,28 @@ export function checkBackup(o) {
   for (const t of o.txs) if (!P.has(t.p) || !F[t.f] || !['buy', 'sell', 'transfer'].includes(t.t) || !day(t.d) || !num(t.n) || !num(t.px)
     || (t.t === 'transfer' && !(F[t.to?.f] && num(t.to.n)))) throw Error('La còpia té algun moviment malmès i no s\'ha carregat.');
   if (o.costs != null && !(Array.isArray(o.costs) && o.costs.every(c => P.has(c.p) && day(c.d) && num(c.eur)))) throw Error('La còpia té alguna comissió malmesa i no s\'ha carregat.');
+  for (const x of [...list(o.accounts), ...list(o.loans)]) if (!x?.id || !Array.isArray(x.bal) || !x.bal.length || !x.bal.every(b => day(b[0]) && num(b[1]))) throw Error('La còpia té algun compte o préstec malmès i no s\'ha carregat.');
   return o;
 }
 /** Fotografia de les dades. En cridar-la es recupera el que s'hagi esborrat des de llavors, sense tocar els canvis posteriors. */
 export function keep() {
   const old = JSON.parse(JSON.stringify(db));
-  return () => { for (const k of ['ports', 'txs', 'rules', 'goals', 'accounts', 'costs']) { const has = new Set(db[k].map(x => x.id)); db[k] = [...db[k], ...old[k].filter(x => !has.has(x.id))]; } db.funds = { ...old.funds, ...db.funds }; };
+  return () => { for (const k of ['ports', 'txs', 'rules', 'goals', 'accounts', 'loans', 'costs']) { const has = new Set(db[k].map(x => x.id)); db[k] = [...db[k], ...old[k].filter(x => !has.has(x.id))]; } db.funds = { ...old.funds, ...db.funds }; };
 }
 /** Cal recordar que es desi una còpia? Només si no hi ha sincronització i fa 30 dies de l'última. */
 export const needsBackup = now => !db.sync && db.txs.length >= 5 && now - (db.ui.saved || 0) > 30 * 864e5 && now > (db.ui.later || 0);
 const list = x => Array.isArray(x) ? x : [];
-export function restore(o) { checkBackup(o); db = { ...blank(), stamps: db.stamps, sync: db.sync, ports: o.ports, funds: o.funds, txs: o.txs, rules: list(o.rules), goals: list(o.goals), accounts: list(o.accounts), costs: list(o.costs), ui: { ...db.ui, saved: Date.now(), port: o.ports.length === 1 ? o.ports[0].id : 'all' } }; save(); }
+export function restore(o) { checkBackup(o); db = { ...blank(), stamps: db.stamps, sync: db.sync, ports: o.ports, funds: o.funds, txs: o.txs, rules: list(o.rules), goals: list(o.goals), accounts: list(o.accounts), loans: list(o.loans), costs: list(o.costs), ui: { ...db.ui, saved: Date.now(), port: o.ports.length === 1 ? o.ports[0].id : 'all' } }; save(); }
 
 /** Afegeix els moviments d'un fitxer sense tocar la resta; els que tenen el mateix id se substitueixen. */
 export function combine(o, dry) {
   checkBackup(o); const ids = new Set(o.txs.map(t => t.id)), P = new Set(o.txs.map(t => t.p)), rep = db.txs.filter(t => ids.has(t.id)).length;
-  const n = { rep, add: o.txs.length - rep, old: db.txs.filter(t => P.has(t.p) && !ids.has(t.id)).length, costs: list(o.costs).filter(c => !db.costs.some(x => x.id === c.id)).length }; if (dry) return n;
+  const n = { rep, add: o.txs.length - rep, old: db.txs.filter(t => P.has(t.p) && !ids.has(t.id)).length, costs: list(o.costs).filter(c => !db.costs.some(x => x.id === c.id)).length, own: [...list(o.accounts), ...list(o.loans)].map(x => x.name) }; if (dry) return n;
   for (const p of o.ports) if (!db.ports.some(x => x.id === p.id)) db.ports.push(p);
   for (const k in o.funds) db.funds[k] ??= o.funds[k];
-  db.txs = [...db.txs.filter(t => !ids.has(t.id)), ...o.txs]; const cs = list(o.costs), cid = new Set(cs.map(c => c.id)); db.costs = [...db.costs.filter(c => !cid.has(c.id)), ...cs]; save(); return n;
+  db.txs = [...db.txs.filter(t => !ids.has(t.id)), ...o.txs]; const cs = list(o.costs), cid = new Set(cs.map(c => c.id)); db.costs = [...db.costs.filter(c => !cid.has(c.id)), ...cs];
+  for (const k of ['accounts', 'loans']) { const l = list(o[k]), has = new Set(l.map(x => x.id)); db[k] = [...db[k].filter(x => !has.has(x.id)), ...l]; }
+  save(); return n;
 }
 
 export async function api(path, params, body) {
@@ -95,6 +99,15 @@ export async function loadCpi() {
     if (p.length) { cache._cpi = { p, at: Date.now() }; saveCache(); }
   } catch { /* es fa servir l'última que hi hagi */ }
   return cache._cpi?.p || null;
+}
+/** Índex de preus de l'habitatge de segona mà a Catalunya (INE, trimestral). */
+export async function loadHousing() {
+  if (cache._ipv && Date.now() - cache._ipv.at < 5 * 864e5) return;
+  try {
+    const j = await (await fetch('https://servicios.ine.es/wstempus/js/ES/DATOS_SERIE/IPV1387?nult=200', { signal: AbortSignal.timeout(20000) })).json();
+    const p = j.Data.filter(x => x.Valor > 0 && x.FK_Periodo >= 19 && x.FK_Periodo <= 22).map(x => [`${x.Anyo}-${['03-31', '06-30', '09-30', '12-31'][x.FK_Periodo - 19]}`, x.Valor]).sort((a, b) => a[0] < b[0] ? -1 : 1);
+    if (p.length) { cache._ipv = { p, at: Date.now() }; saveCache(); }
+  } catch { /* es fa servir l'últim que hi hagi */ }
 }
 /** Comissió i empreses principals de cada fons. Canvien poc: es consulten un cop al mes. */
 export async function loadInfo(ids) {
@@ -133,5 +146,6 @@ export async function refresh(ids) {
   const t0 = db.txs.map(t => t.d).sort()[0], ix = indexKey(); if (t0 && ix.startsWith('_')) await load(ix, 'prices', { symbol: ix.slice(7) }, addDays(t0, -10)).catch(() => {});
   const old = db.txs.map(t => t.d).sort()[0] || iso(new Date()), year = addDays(iso(new Date()), -3650);
   await Promise.all([...ccy].map(c => load('FX:' + c, 'fx', { ccy: c }, addDays(old < year ? old : year, -10)).catch(() => failed.push('FX:' + c))));
+  if (db.accounts.some(a => a.kind === HOUSE)) await loadHousing();
   cache.at = Date.now(); saveCache(); return failed;
 }

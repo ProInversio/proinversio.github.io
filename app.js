@@ -7,7 +7,7 @@ import { lineChart } from './chart.js';
 import { esc, money, eur0, num, signed, pct, date, dir } from './format.js';
 import { VERSION } from './config.js';
 import { $, $$, sheet, view, today, col, colorOf, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, stamp, seg, show, close, on, changed, erasing, term, say } from './ui.js';
-import { toolList, openTool, goalForm, accountForm, accountList, renderSavings, cash } from './toolsui.js';
+import { toolList, openTool, goalForm, accountForm, accountList, renderSavings, renderLoans, loanForm, cash, homes, debt } from './toolsui.js';
 import { readXlsx, parseStatement, matchFund, navBefore, plan } from './statement.js';
 import { newAlerts } from './notify.js';
 import { guard, lockPanel } from './lock.js';
@@ -26,17 +26,19 @@ function render() {
 }
 function draw() {
   reset();
-  if (!['all', 'watch', 'savings'].includes(db.ui.port) && !db.ports.some(p => p.id === db.ui.port)) db.ui.port = 'all';
-  if (!db.ports.length && db.ui.port === 'savings') db.ui.port = 'all';
+  if (!['all', 'watch', 'savings', 'loans'].includes(db.ui.port) && !db.ports.some(p => p.id === db.ui.port)) db.ui.port = 'all';
+  if (!db.ports.length && db.ui.port === 'savings' || !db.loans.length && db.ui.port === 'loans') db.ui.port = 'all';
   if (db.ports.length === 1 && db.ui.port === 'all') db.ui.port = db.ports[0].id;
   $('#ports').innerHTML = (db.ports.length > 1 ? `<button class="chip" data-port="all" aria-pressed="${db.ui.port === 'all'}">Tot</button>` : '')
     + db.ports.map(p => `<button class="chip" data-port="${esc(p.id)}" aria-pressed="${db.ui.port === p.id}">${esc(p.name)}</button>`).join('')
     + (db.ports.length ? `<button class="chip" data-port="savings" aria-pressed="${db.ui.port === 'savings'}">Estalvi</button>` : '')
+    + (db.loans.length ? `<button class="chip" data-port="loans" aria-pressed="${db.ui.port === 'loans'}">Préstecs</button>` : '')
     + (db.ports.length || watched().length ? `<button class="chip" data-port="watch" aria-pressed="${db.ui.port === 'watch'}">Seguiment</button>` : '')
     + (db.ports.length ? '<button class="chip" data-newport aria-pressed="false">+ Cartera</button>' : '');
   $('#refresh').classList.toggle('spin', view.busy); $('#hide').setAttribute('aria-pressed', db.ui.hide);
   const W = db.ui.port === 'watch';
-  $('#add').hidden = !db.ports.length && !W; $('#add').textContent = W ? 'Segueix un fons o cripto' : db.ui.port === 'savings' ? 'Afegeix un compte' : 'Afegeix moviment';
+  $('#add').hidden = !db.ports.length && !W; $('#add').textContent = W ? 'Segueix un fons o cripto' : db.ui.port === 'savings' ? 'Afegeix un compte' : db.ui.port === 'loans' ? 'Afegeix un préstec' : 'Afegeix moviment';
+  if (db.ui.port === 'loans') { $('#add').hidden = false; return renderLoans(); }
   if (db.ui.port === 'savings') return renderSavings();
   if (W) return renderWatch();
   if (!db.ports.length) {
@@ -48,15 +50,15 @@ function draw() {
   const open = Object.keys(S.funds).filter(f => S.funds[f].n > EPS).sort((a, b) => S.funds[b].value - S.funds[a].value);
   if (!txs.length) { main.innerHTML = `<div class="card empty"><h2>Encara no hi ha moviments</h2><p class="note">Afegeix la primera compra d'aquesta cartera.</p>
       <div class="acts"><button class="btn p" data-addtx>Afegeix moviment</button><button class="btn" data-import>Importa</button></div></div>`; return; }
-  const total = db.ui.port === 'all' && db.accounts.length > 0;
+  const total = db.ui.port === 'all' && db.accounts.length + db.loans.length > 0, home = homes(), owe = debt();
   main.innerHTML = `
   ${view.notes.length ? `<div class="warn row"><span>${view.notes.map(esc).join('<br>')}</span><button class="btn" data-seen>Entesos</button></div>` : ''}
   ${bad.length > 1 && bad.length >= open.length ? `<div class="warn">${navigator.onLine ? 'El servei de preus no respon ara mateix' : 'No tens connexió'}. Es mostren els últims valors coneguts.</div>` : bad.length ? `<div class="warn">No s'ha pogut actualitzar ${bad.map(f => esc(f.startsWith('FX:') ? 'el canvi ' + f.slice(3) : fund(f).name)).join(', ')}. Es mostra l'últim valor conegut.</div>` : ''}
   ${needsBackup(Date.now()) ? `<div class="warn"><b>${db.ui.saved ? 'Fa més de 30 dies que no deses cap còpia' : 'Encara no has desat cap còpia'}.</b> Les dades només són en aquest dispositiu: si s'esborren, es perden.<div class="acts"><button class="btn p" data-backup>Desa una còpia</button><button class="btn" data-later>Més tard</button></div></div>` : ''}
   ${S.short ? '<div class="warn">Hi ha una venda o un traspàs amb més participacions de les que tenies. Revisa els moviments.</div>' : ''}
-  <section class="hero"><div><div class="k">${total ? 'Patrimoni total' : 'Valor actual'}</div><div class="big">${eur(S.value + (total ? cash() : 0))}</div></div>
+  <section class="hero"><div><div class="k">${total ? (owe ? 'Patrimoni net' : 'Patrimoni total') : 'Valor actual'}</div><div class="big">${eur(S.value + (total ? cash() + home - owe : 0))}</div></div>
     <div class="stats">
-      ${total ? `<div><div class="k">Inversions</div><div class="v">${eur(S.value)}</div></div><div><div class="k">Comptes i estalvi</div><div class="v">${eur(cash())}</div></div>` : ''}
+      ${total ? `<div><div class="k">Inversions</div><div class="v">${eur(S.value)}</div></div><div><div class="k">Comptes i estalvi</div><div class="v">${eur(cash())}</div></div>${home ? `<div><div class="k">Casa</div><div class="v">${eur(home)}</div></div>` : ''}${owe ? `<div><div class="k">Préstecs</div><div class="v">${sgn(-owe)}</div></div>` : ''}` : ''}
       <div><div class="k">Guany</div><div class="v ${dir(S.gain)}"><span>${sgn(S.gain)}</span> <span>${pct(S.gain / S.cost)}</span></div></div>
       <div><div class="k">Últim dia</div><div class="v ${dir(S.day)}">${S.prev ? `<span>${sgn(S.day)}</span> <span>${pct(S.day / S.prev)}</span>` : '–'}</div></div>
       <div><div class="k">Cost de compra</div><div class="v">${eur(S.cost)}</div></div>
@@ -472,8 +474,8 @@ function restoreFile() {
   const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json';
   i.onchange = async () => { try { const o = JSON.parse(await i.files[0].text());
     if (o.combina) { const n = combine(o, true);
-      show('Afegeix els moviments', `<p>${n.add ? `S'hi afegiran <b>${n.add}</b> moviments${n.rep ? ` i se'n substituiran ${n.rep}` : ''}` : `Els ${n.rep} moviments ja hi són i es posaran al dia`}${n.costs ? `, i ${n.costs} comissions del compte` : ''}. La resta de les teves dades no canvia.</p>${n.old ? `<div class="warn">En aquestes carteres ja hi ha ${n.old} moviments més. Si són compres que també surten al fitxer, quedaran duplicades: revisa-ho abans.</div>` : ''}<div class="acts"><button class="btn" data-close>Cancel·la</button><button class="btn p" id="ro">Afegeix-los</button></div>`);
-      $('#ro').onclick = () => { combine(o); close(); render(); toast('Moviments afegits'); update(true); }; return; }
+      show(o.txs.length ? 'Afegeix els moviments' : 'Afegeix-ho a l\'app', `<p>${!o.txs.length ? `S'hi afegirà: ${n.own.map(esc).join(', ')}` : n.add ? `S'hi afegiran <b>${n.add}</b> moviments${n.rep ? ` i se'n substituiran ${n.rep}` : ''}` : `Els ${n.rep} moviments ja hi són i es posaran al dia`}${n.costs ? `, i ${n.costs} comissions del compte` : ''}. La resta de les teves dades no canvia.</p>${n.old ? `<div class="warn">En aquestes carteres ja hi ha ${n.old} moviments més. Si són compres que també surten al fitxer, quedaran duplicades: revisa-ho abans.</div>` : ''}<div class="acts"><button class="btn" data-close>Cancel·la</button><button class="btn p" id="ro">Afegeix-los</button></div>`);
+      $('#ro').onclick = () => { combine(o); close(); render(); toast('Afegit'); update(true); }; return; }
     const go = () => { restore(o); close(); render(); toast('Còpia carregada'); update(true); };
     if (!db.txs.length) return go();
     show('Carrega la còpia', `<p>Substituirà els ${db.txs.length} moviments que hi ha ara pels ${o.txs?.length ?? 0} de la còpia.</p><div class="acts"><button class="btn" data-close>Cancel·la</button><button class="btn p" id="ro">Substitueix</button></div>`);
@@ -568,14 +570,14 @@ async function refreshAll(force) {
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (b.type === 'submit' && b.form) return;
-  if (d.tool) openTool(d.tool); else if (d.goal) goalForm(d.goal); else if (d.account) accountForm(d.account); else if (d.cost) costForm(d.cost); else if ('seen' in d) { view.notes = []; render(); }
+  if (d.tool) openTool(d.tool); else if (d.goal) goalForm(d.goal); else if (d.account) accountForm(d.account); else if (d.loan) loanForm(d.loan); else if (d.cost) costForm(d.cost); else if ('seen' in d) { view.notes = []; render(); }
   else if (d.port) { db.ui.port = d.port; save(); render(); }
   else if ('newport' in d) portForm(); else if (d.editport) portForm(d.editport);
   else if (d.mode) { view.mode = d.mode; render(); } else if (d.range) { view.range = d.range; render(); } else if (d.tab) { view.tab = d.tab; render(); }
   else if (d.by) { view.by = d.by; render(); } else if ('targets' in d) targetSheet(); else if ('rules' in d) rulesSheet(); else if (d.rule) ruleForm(d.rule);
   else if (d.fund) fundSheet(d.fund); else if (d.tx) txSheet(db.txs.find(t => t.id === d.tx));
   else if (d.addfor) txSheet(null, d.addfor); else if (d.editfund) fundForm(d.editfund);
-  else if ('addtx' in d || b.id === 'add') db.ui.port === 'watch' ? watchNew() : db.ui.port === 'savings' ? accountForm('+') : txSheet(); else if ('import' in d) importSheet(); else if ('backup' in d) saveCopy(); else if ('later' in d) { db.ui.later = Date.now() + 7 * 864e5; save(); render(); } else if ('restore' in d) restoreFile();
+  else if ('addtx' in d || b.id === 'add') db.ui.port === 'watch' ? watchNew() : db.ui.port === 'savings' ? accountForm('+') : db.ui.port === 'loans' ? loanForm('+') : txSheet(); else if ('import' in d) importSheet(); else if ('backup' in d) saveCopy(); else if ('later' in d) { db.ui.later = Date.now() + 7 * 864e5; save(); render(); } else if ('restore' in d) restoreFile();
   else if (b.id === 'settings') settingsSheet(); else if (b.id === 'hide') { db.ui.hide = !db.ui.hide; save(); render(); }
   else if (b.id === 'refresh') update(true).then(() => toast(view.failed.length ? 'Alguns valors no s\'han pogut actualitzar' : 'Valors actualitzats'));
 });

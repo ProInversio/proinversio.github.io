@@ -1,6 +1,6 @@
 // Pestanya Eines: cada eina s'obre en una finestra i calcula amb els moviments de la cartera triada.
 import { replay, at, addDays, parseNum, parseEur, parseImport, sortTx, due, EPS } from './core.js';
-import { db, cache, uid, save, loadCpi, loadInfo, terOf } from './store.js';
+import { db, cache, uid, save, loadCpi, loadInfo, loadHousing, terOf, HOUSE } from './store.js';
 import { fund, prices, fxAt, summary, history, backdate, costsOf, guessed, atMarket, since } from './calc.js';
 import * as T from './tools.js';
 import { lineChart } from './chart.js';
@@ -18,8 +18,12 @@ const read = (F, k, d = 0) => { const v = parseEur(F[k].value); return isNaN(v) 
 /** Formulari que recalcula mentre s'escriu. */
 function live(form, out) { const F = $(form).elements, go = () => out(F); $(form).oninput = go; $(form).onsubmit = e => e.preventDefault(); go(); }
 const goalValue = g => g.p === 'all' ? summary(db.txs, today()).value + cash() : summary(db.txs.filter(t => t.p === g.p), today()).value;
-const balance = (a, d = today()) => T.balanceAt(a.bal, d);
-export const cash = d => db.accounts.reduce((s, a) => s + balance(a, d), 0);
+const balance = (a, d = today()) => a.kind === HOUSE ? T.houseAt(a.bal, cache._ipv?.p, d) : T.balanceAt(a.bal, d);
+const isHome = a => a.kind === HOUSE;
+/** Diners en comptes, sense comptar-hi la casa. */
+export const cash = d => db.accounts.reduce((s, a) => isHome(a) ? s : s + balance(a, d), 0);
+export const homes = () => db.accounts.reduce((s, a) => isHome(a) ? s + balance(a) : s, 0);
+export const debt = d => db.loans.reduce((s, l) => s + T.loanAt(l, d || today()), 0);
 /** Aportació mensual que ja està programada. */
 const planned = p => db.rules.filter(r => p === 'all' || r.p === p).reduce((a, r) => a + r.eur, 0);
 const yearSales = y => replay(db.txs.filter(t => !pensions().has(t.p))).sales.filter(s => s.d.startsWith(y));
@@ -181,18 +185,41 @@ function calendar() {
 }
 
 /* ---------- Patrimoni i resum de l'any ---------- */
-const KINDS = ['Compte corrent', 'Compte d\'estalvi', 'Dipòsit', 'Efectiu', 'Altres'];
-const about = a => a.rate ? `${esc(a.kind)} · ${num(a.rate, 2)} % ${a.how}` : `${esc(a.kind)} · saldo del ${date(a.bal.at(-1)[0])}`;
+const KINDS = ['Compte corrent', 'Compte d\'estalvi', 'Dipòsit', 'Efectiu', HOUSE, 'Altres'];
+const about = a => isHome(a) ? `Habitatge · valor del ${date(a.bal.at(-1)[0])}${cache._ipv ? ', al dia amb l\'índex' : ''}` : a.rate ? `${esc(a.kind)} · ${num(a.rate, 2)} % ${a.how}` : `${esc(a.kind)} · saldo del ${date(a.bal.at(-1)[0])}`;
 const accountRow = a => { const i = T.interest(a.bal, today()); return `<li><button class="item" data-account="${esc(a.id)}"><span class="n">${esc(a.name)}</span><span class="r v">${eur(balance(a))}</span><span class="s">${about(a)}</span>${a.rate ? `<span class="r s ${dir(i)}">${sgn(i)}</span>` : ''}</button></li>`; };
 /** Els comptes, a sota dels fons de totes les carteres. */
 export function accountList(invested) {
-  return `<h2 class="sp">Comptes i estalvi</h2>${db.accounts.length ? `<ul class="list">${db.accounts.map(accountRow).join('')}
-    <li><button class="item" data-tool="wealth"><span class="n">Tot el patrimoni</span><span class="r v">${eur(invested + cash())}</span><span class="s">Inversions i comptes</span></button></li></ul>` : '<p class="note">Posa-hi el compte d\'estalvi o un dipòsit. Si té un interès fix, el saldo creixerà sol.</p>'}
+  return `<h2 class="sp">Comptes i estalvi</h2>${db.accounts.some(a => !isHome(a)) || db.loans.length ? `<ul class="list">${db.accounts.filter(a => !isHome(a)).map(accountRow).join('')}
+    <li><button class="item" data-tool="wealth"><span class="n">Tot el patrimoni</span><span class="r v">${eur(invested + cash() + homes() - debt())}</span><span class="s">${homes() || debt() ? 'Tot el que tens menys el que deus' : 'Inversions i comptes'}</span></button></li></ul>` : '<p class="note">Posa-hi el compte d\'estalvi o un dipòsit. Si té un interès fix, el saldo creixerà sol.</p>'}
     <div class="acts" style="margin-top:10px"><button class="btn" data-account="+">Afegeix un compte</button></div>`;
+}
+const monthYear = d => new Date(d + 'T12:00:00').toLocaleDateString('ca-ES', { month: 'long', year: 'numeric' });
+const loanRow = l => { const p = T.loanPlan(l, today()); return `<li><button class="item" data-loan="${esc(l.id)}"><span class="n">${esc(l.name)}</span><span class="r v">${sgn(-T.loanAt(l, today()))}</span><span class="s">${num(l.rate, 2)} % · ${eur(l.pay)} al mes</span><span class="r s">${p ? p.n ? `fins al ${p.end.slice(0, 4)}` : 'Pagat' : 'No s\'acaba'}</span></button></li>`; };
+/** Pestanya Préstecs: el que queda per pagar i com baixarà. */
+export function renderLoans() {
+  const t = today(), P = db.loans.map(l => T.loanPlan(l, t)), ok = P.filter(Boolean), live = db.loans.filter(l => T.loanAt(l, t) > 0), end = ok.map(p => p.end).sort().at(-1), pts = [];
+  if (ok.length === P.length && end > t) for (let y = +t.slice(0, 4), m = +t.slice(5, 7), d = t; ; ) { pts.push({ d, v: ok.reduce((s, p) => s + (at(p.pts, d)?.[1] || 0), 0) }); if (d >= end) break; if (++m > 12) { m = 1; y++; } d = `${y}-${String(m).padStart(2, '0')}-28`; }
+  $('#main').innerHTML = `<section class="hero"><div><div class="k">Et queda per pagar</div><div class="big">${eur(debt())}</div></div><div class="stats">
+      <div><div class="k">Pagues cada mes</div><div class="v">${eur(live.reduce((s, l) => s + l.pay, 0))}</div></div><div><div class="k">Interessos que queden</div><div class="v">${eur(ok.reduce((s, p) => s + p.interest, 0))}</div></div>${pts.length ? `<div><div class="k">Última quota</div><div class="v">${monthYear(end)}</div></div>` : ''}</div></section>
+    <div class="cols"><div>${pts.length > 1 ? '<section class="card"><h2>Com baixarà el deute</h2><div class="chart" id="lc"></div><p class="note">Amb les quotes d\'ara i sense avançar diners.</p></section>' : ''}</div><div><section class="card"><ul class="list">${db.loans.map(loanRow).join('')}</ul></section></div></div>`;
+  if ($('#lc')) lineChart($('#lc'), { pts, zero: true, axis, label: 'Deute pendent en els pròxims anys', lines: [{ key: 'v', color: 'var(--f8)', area: true }], tip: p => `<b>${eur(p.v)}</b><br>${monthYear(p.d)}` });
+}
+export function loanForm(id) {
+  const l = db.loans.find(x => x.id === id) || { name: '', bal: [], rate: null, pay: null, day: 1 }, t = today(), left = l.id ? T.loanAt(l, t) : null, tab = db.ui.port === 'loans', leave = () => tab ? close() : wealth();
+  show(l.id ? l.name : 'Préstec nou', `<form id="lf"><label>Nom<input name="name" value="${esc(l.name)}" placeholder="Hipoteca, cotxe…" required></label><div class="two">${field('v', 'Et queda per pagar (€)', left, 'required')}<label>Data<input type="date" name="d" value="${t}" max="${t}" required></label>${field('rate', 'Interès anual, TIN (%)', l.rate, 'placeholder="0"')}${field('pay', 'Quota mensual (€)', l.pay, 'required')}<label>Dia que es cobra<input type="number" name="day" min="1" max="31" value="${l.day}" required></label></div><p class="note" id="li"></p>
+    <p class="err" role="alert" hidden></p><div class="acts">${l.id ? '<button type="button" class="btn d" id="ld">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>${l.id && left > 0 ? `<h2 class="sp">I si avances diners?</h2><form id="lx">${field('x', 'Import que hi posaries ara (€)', '', 'placeholder="0"')}</form><p class="note" id="lo">Mantenint la mateixa quota, acabaries abans. No hi compta la comissió que et pugui cobrar el banc.</p>` : ''}`, tab ? '' : 'wealth');
+  const get = F => { const r = F.rate.value.trim() ? parseNum(F.rate.value) : 0; return { ...l, name: F.name.value.trim(), rate: r, pay: parseEur(F.pay.value), day: +F.day.value }; }, val = F => parseEur(F.v.value);
+  const info = () => { const F = $('#lf').elements, o = get(F), v = val(F); let s = ''; if (v > 0 && o.pay > 0 && o.rate >= 0 && o.day >= 1 && o.day <= 31 && F.d.value) { const p = T.loanPlan({ ...o, bal: [[F.d.value, v]] }, t); s = p ? `Última quota: ${monthYear(p.end)}. Interessos que queden: ${eur(p.interest)}.` : 'Amb aquesta quota no s\'acabaria mai: no cobreix els interessos.'; } $('#li').textContent = s; };
+  $('#lf').oninput = info; info();
+  if ($('#lx')) { const base = $('#lo').textContent, p0 = T.loanPlan(l, t); $('#lx').onsubmit = e => e.preventDefault(); $('#lx').oninput = () => { const x = parseEur($('#lx').elements.x.value), p = x > 0 && p0 && T.loanPlan(l, t, x); $('#lo').textContent = !p ? base : x >= left ? `L'acabaries de pagar ara i t'estalviaries ${eur(p0.interest)} d'interessos.` : `Acabaries el ${monthYear(p.end)}, ${p0.n - p.n} quotes abans, i t'estalviaries ${eur(p0.interest - p.interest)} d'interessos. ${base.split('. ').at(-1)}`; }; }
+  $('#lf').onsubmit = e => { e.preventDefault(); const F = e.target.elements, v = val(F), o = get(F); if (!(v >= 0)) return say('El que queda per pagar no és un número vàlid.'); if (!(o.rate >= 0 && o.rate < 50)) return say('L\'interès ha de ser un percentatge entre 0 i 50.'); if (!(o.pay > 0)) return say('La quota ha de ser més gran que zero.');
+    const n = { ...o, id: l.id || uid(), bal: [...l.bal.filter(b => b[0] < F.d.value), [F.d.value, v]] }; db.loans = l.id ? db.loans.map(x => x.id === n.id ? n : x) : [...db.loans, n]; save(); on.render(); leave(); toast('Desat'); };
+  if (l.id) $('#ld').onclick = e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = 'Segur? Esborra'; return; } const undo = erasing(() => { db.loans = db.loans.filter(x => x.id !== l.id); save(); }, () => { if (sheet.open) wealth(); }); on.render(); leave(); toast('Préstec esborrat', undo); };
 }
 /** Pestanya Estalvi: els comptes a part de les inversions. */
 export function renderSavings() {
-  const l = db.accounts, t = today(), main = $('#main');
+  const l = db.accounts.filter(a => !isHome(a)), t = today(), main = $('#main');
   if (!l.length) { main.innerHTML = '<div class="card empty"><h2>Encara no hi ha cap compte</h2><p class="note">Posa-hi el saldo i l\'interès, i els interessos es calcularan sols.</p></div>'; return; }
   const got = l.reduce((s, a) => s + T.interest(a.bal, t), 0), year = l.reduce((s, a) => s + balance(a) * (at(a.bal, t)?.[2] || 0), 0), first = l.map(a => a.bal[0][0]).sort()[0], pts = [];
   for (let d = first; d <= t; d = addDays(d, 1)) pts.push({ d, v: cash(d) });
@@ -202,24 +229,24 @@ export function renderSavings() {
   if ($('#sc')) lineChart($('#sc'), { pts, axis, label: 'Saldo dels comptes al llarg del temps', lines: [{ key: 'v', color: 'var(--s1)', area: true }], tip: p => `<b>${eur(p.v)}</b><br>${date(p.d)}` });
 }
 function wealth() {
-  const S = summary(db.txs, today()), inv = db.ports.map((p, i) => ({ n: p.name, v: summary(db.txs.filter(t => t.p === p.id), today()).value, c: col(i) })), rows = [...inv, ...db.accounts.map((a, i) => ({ n: a.name, v: balance(a), c: col(inv.length + i), a }))], tot = S.value + cash(), pos = rows.filter(r => r.v > 0), sum = pos.reduce((a, r) => a + r.v, 0) || 1;
+  const S = summary(db.txs, today()), inv = db.ports.map((p, i) => ({ n: p.name, v: summary(db.txs.filter(t => t.p === p.id), today()).value, c: col(i) })), rows = [...inv, ...db.accounts.map((a, i) => ({ n: a.name, v: balance(a), c: col(inv.length + i), a }))], owe = debt(), tot = S.value + cash() + homes() - owe, pos = rows.filter(r => r.v > 0), sum = pos.reduce((a, r) => a + r.v, 0) || 1;
   const h = history(backdate(db.txs, today()), today()), pts = h.map(p => ({ d: p.d, v: p.value + cash(p.d) }));
   show('Tot el patrimoni', `<p class="mid">${eur(tot)}</p><div class="stack">${pos.map(r => `<div style="flex:${r.v};background:${r.c}"></div>`).join('')}</div>
-    <ul class="list">${rows.map(r => `<li>${r.a ? `<button class="item" data-account="${esc(r.a.id)}">` : '<div class="item">'}<span class="n"><span class="sw" style="background:${r.c}"></span>${esc(r.n)}</span><span class="r v">${eur(r.v)}</span><span class="s">${r.a ? about(r.a) : 'Cartera'}</span><span class="r s">${share(Math.max(0, r.v) / sum)}</span>${r.a ? '</button>' : '</div>'}</li>`).join('')}</ul>
-    <div class="acts"><button class="btn p" data-account="+">Afegeix un compte</button></div>${db.accounts.length ? '<h2 class="sp">Evolució</h2><div class="chart" id="tc"></div><p class="note">Els comptes hi surten des del primer saldo que hi vas posar.</p>' : '<p class="note">Afegeix comptes, dipòsits o efectiu i els veuràs al costat dels fons. El saldo el poses tu: l\'app no es connecta a cap banc.</p>'}`);
+    <ul class="list">${rows.map(r => `<li>${r.a ? `<button class="item" data-account="${esc(r.a.id)}">` : '<div class="item">'}<span class="n"><span class="sw" style="background:${r.c}"></span>${esc(r.n)}</span><span class="r v">${eur(r.v)}</span><span class="s">${r.a ? about(r.a) : 'Cartera'}</span><span class="r s">${share(Math.max(0, r.v) / sum)}</span>${r.a ? '</button>' : '</div>'}</li>`).join('')}${db.loans.map(loanRow).join('')}</ul>
+    <div class="acts"><button class="btn p" data-account="+">Compte o casa</button><button class="btn" data-loan="+">Préstec</button></div>${db.accounts.some(a => !isHome(a)) ? '<h2 class="sp">Evolució</h2><div class="chart" id="tc"></div><p class="note">Els comptes hi surten des del primer saldo que hi vas posar.' + (homes() || owe ? ' La casa i els préstecs no hi són.' : '') + '</p>' : '<p class="note">Afegeix comptes, dipòsits o efectiu i els veuràs al costat dels fons. El saldo el poses tu: l\'app no es connecta a cap banc.</p>'}`);
   if ($('#tc')) lineChart($('#tc'), { pts, axis, label: 'Patrimoni al llarg del temps', lines: [{ key: 'v', color: 'var(--s1)', area: true }], tip: p => `<b>${eur(p.v)}</b><br>${date(p.d)}` });
 }
 export function accountForm(id) {
-  const a = db.accounts.find(x => x.id === id) || { name: '', kind: KINDS[1], bal: [], how: 'TAE', held: true }, now = a.bal.length ? +balance(a).toFixed(2) : null, got = T.interest(a.bal, today()), tab = db.ui.port === 'savings', leave = () => tab ? close() : wealth();
+  const a = db.accounts.find(x => x.id === id) || { name: '', kind: KINDS[1], bal: [], how: 'TAE', held: true }, now = a.bal.length ? +balance(a).toFixed(2) : null, got = isHome(a) ? 0 : T.interest(a.bal, today()), tab = db.ui.port === 'savings', leave = () => tab ? close() : wealth();
   show(a.id ? a.name : 'Compte nou', `<form id="af"><label>Nom<input name="name" value="${esc(a.name)}" required></label><label>Tipus<select name="kind">${KINDS.map(k => `<option ${k === a.kind ? 'selected' : ''}>${k}</option>`).join('')}</select></label><div class="two">${field('v', 'Saldo (€)', now, 'required')}<label>Data<input type="date" name="d" value="${today()}" max="${today()}" required></label>${field('rate', 'Interès anual (%)', a.rate, 'placeholder="0"')}<label>Tipus d'interès<select name="how">${['TAE', 'TIN'].map(k => `<option ${k === (a.how || 'TAE') ? 'selected' : ''}>${k}</option>`).join('')}</select></label></div>
     <label class="check"><input type="checkbox" name="held" ${a.held === false ? '' : 'checked'}>Resta la retenció del 19 %</label><p class="note" id="ai"></p>
     <p class="err" role="alert" hidden></p><div class="acts">${a.id ? '<button type="button" class="btn d" id="ad">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>${a.bal.length ? `${got > .005 ? `<h2 class="sp">Interessos</h2>${kv([['Guanyats fins avui', sgn(got), `Des del ${date(a.bal[0][0])}`, 'up']])}` : ''}<h2 class="sp">Saldos que has posat</h2><ul class="list">${[...a.bal].reverse().slice(0, 24).map(([d, v]) => `<li class="row"><span>${date(d)}</span><span><b>${eur(v)}</b>${a.bal.length > 1 ? ` <button class="btn" data-rmbal="${d}" aria-label="Treu el saldo del ${date(d)}">Treu</button>` : ''}</span></li>`).join('')}</ul>` : ''}`, tab ? '' : 'wealth');
   const rate = F => { const r = F.rate.value.trim() ? parseNum(F.rate.value) : 0; return r >= 0 && r < 30 ? r : NaN; };
-  const info = () => { const F = $('#af').elements, r = rate(F), v = parseEur(F.v.value), e = r > 0 ? T.netRate(r, F.how.value, F.held.checked) : 0; $('#ai').textContent = e && v > 0 ? `Uns ${eur(v * e)} l'any${F.held.checked ? ', ja sense la retenció' : ''}. ${F.how.value === 'TIN' ? 'Es compta com si els cobressis cada mes. ' : ''}El saldo creix una mica cada dia, encara que el banc pagui de cop.` : 'Si no té interès, deixa-ho en blanc.'; };
+  const info = () => { const F = $('#af').elements, r = rate(F), v = parseEur(F.v.value), e = r > 0 ? T.netRate(r, F.how.value, F.held.checked) : 0; const home = F.kind.value === HOUSE; for (const x of ['rate', 'how', 'held']) F[x].closest('label').hidden = home; $('#ai').textContent = home ? 'Posa-hi el valor i de quan és. Es mourà amb l\'índex de preus de l\'habitatge de segona mà a Catalunya (INE), que surt cada trimestre. És una mitjana: no sap com és casa teva.' : e && v > 0 ? `Uns ${eur(v * e)} l'any${F.held.checked ? ', ja sense la retenció' : ''}. ${F.how.value === 'TIN' ? 'Es compta com si els cobressis cada mes. ' : ''}El saldo creix una mica cada dia, encara que el banc pagui de cop.` : 'Si no té interès, deixa-ho en blanc.'; };
   $('#af').oninput = info; info();
   $$('[data-rmbal]').forEach(b => b.onclick = () => { db.accounts = db.accounts.map(x => x.id === a.id ? { ...x, bal: x.bal.filter(y => y[0] !== b.dataset.rmbal) } : x); save(); on.render(); accountForm(a.id); toast('Saldo tret', () => { db.accounts = db.accounts.map(x => x.id === a.id ? a : x); save(); on.render(); if (sheet.open) accountForm(a.id); }); });
-  $('#af').onsubmit = e => { e.preventDefault(); const F = e.target.elements, v = parseEur(F.v.value); if (isNaN(v)) return say('El saldo no és un número vàlid.'); const r = rate(F); if (isNaN(r)) return say('L\'interès ha de ser un percentatge entre 0 i 30.');
-    const o = { id: a.id || uid(), name: F.name.value.trim(), kind: F.kind.value, bal: [...a.bal.filter(b => b[0] !== F.d.value), r ? [F.d.value, v, T.netRate(r, F.how.value, F.held.checked)] : [F.d.value, v]].sort((x, z) => x[0] < z[0] ? -1 : 1), ...(r && { rate: r, how: F.how.value, held: F.held.checked }) }; db.accounts = a.id ? db.accounts.map(x => x.id === o.id ? o : x) : [...db.accounts, o]; save(); on.render(); leave(); toast('Desat'); };
+  $('#af').onsubmit = e => { e.preventDefault(); const F = e.target.elements, v = parseEur(F.v.value); if (isNaN(v)) return say('El saldo no és un número vàlid.'); const r = F.kind.value === HOUSE ? 0 : rate(F); if (isNaN(r)) return say('L\'interès ha de ser un percentatge entre 0 i 30.');
+    const o = { id: a.id || uid(), name: F.name.value.trim(), kind: F.kind.value, bal: [...a.bal.filter(b => b[0] !== F.d.value), r ? [F.d.value, v, T.netRate(r, F.how.value, F.held.checked)] : [F.d.value, v]].sort((x, z) => x[0] < z[0] ? -1 : 1), ...(r && { rate: r, how: F.how.value, held: F.held.checked }) }; db.accounts = a.id ? db.accounts.map(x => x.id === o.id ? o : x) : [...db.accounts, o]; save(); on.render(); leave(); toast('Desat'); if (isHome(o)) loadHousing().then(() => { on.render(); }); };
   if (a.id) $('#ad').onclick = e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = 'Segur? Esborra'; return; } const undo = erasing(() => { db.accounts = db.accounts.filter(x => x.id !== a.id); save(); }, () => { if (sheet.open) wealth(); }); on.render(); leave(); toast('Compte esborrat', undo); };
 }
 function wrapped() {
@@ -243,6 +270,6 @@ const TOOLS = [
 export const openTool = k => TOOLS.flatMap(g => g[1]).find(t => t[0] === k)[2]();
 export function toolList() {
   const { idx, h } = data(), M = T.byMonth(idx), y = Object.keys(M).sort().at(-1), { now } = T.drawdown(idx), g = db.goals[0], hint = {
-    months: y && `${y}: ${pct(M[y].total)}`, falls: h.length > 1 && (now > -.0005 ? 'Al màxim' : pct(now)), goals: g && share(Math.min(1, goalValue(g) / g.target), 0), wealth: db.accounts.length && eur(summary(db.txs, today()).value + cash()), limit: pensions().size && !db.txs.some(t => pensions().has(t.p) && lateOpen(t, today().slice(0, 4))) && eur(Math.max(0, T.PENSION_MAX - pensionPut(today().slice(0, 4)))) + ' lliures' };
+    months: y && `${y}: ${pct(M[y].total)}`, falls: h.length > 1 && (now > -.0005 ? 'Al màxim' : pct(now)), goals: g && share(Math.min(1, goalValue(g) / g.target), 0), wealth: (db.accounts.length || db.loans.length) && eur(summary(db.txs, today()).value + cash() + homes() - debt()), limit: pensions().size && !db.txs.some(t => pensions().has(t.p) && lateOpen(t, today().slice(0, 4))) && eur(Math.max(0, T.PENSION_MAX - pensionPut(today().slice(0, 4)))) + ' lliures' };
   return TOOLS.map(([n, l], i) => `<h2 ${i ? 'class="sp"' : ''}>${n}</h2><ul class="list">${l.map(([k, t]) => `<li><button class="item tool" data-tool="${k}"><span class="n">${t}</span><span class="r s">${hint[k] || ''}</span></button></li>`).join('')}</ul>`).join('');
 }

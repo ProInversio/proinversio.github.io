@@ -35,3 +35,12 @@ test('compte a interès fix', () => {
   near(T.balanceAt(bal, '2025-12-31'), 1000 * 1.02 ** (364 / 365), 1e-6); near(T.balanceAt(bal, '2027-01-01'), 2060, 1e-6); assert.equal(T.balanceAt(bal, '2024-12-31'), 0); assert.equal(T.balanceAt([['2025-01-01', 500]], '2026-01-01'), 500);
   near(T.interest(bal, '2027-01-01'), 80, 1e-6); assert.equal(T.interest(bal, '2024-01-01'), 0);
 });
+
+test('préstecs i casa', () => {
+  const l = { rate: 3, pay: 100, day: 31, bal: [['2026-01-31', 1000]] };
+  near(T.loanAt(l, '2026-02-27'), 1000, 1e-9); near(T.loanAt(l, '2026-02-28'), 902.5, 1e-9); near(T.loanAt(l, '2026-03-31'), 804.76, 1e-9); assert.equal(T.loanAt(l, '2025-01-01'), 0); assert.equal(T.loanAt(l, '2030-01-01'), 0);
+  const p = T.loanPlan(l, '2026-01-31'); assert.equal(p.n, 11); assert.equal(p.end, '2026-12-31'); assert.ok(p.interest > 13 && p.interest < 16);
+  assert.ok(T.loanPlan(l, '2026-01-31', 500).n <= 6); assert.equal(T.loanPlan({ ...l, pay: 2 }, '2026-01-31'), null); assert.equal(T.loanPlan({ ...l, rate: 0 }, '2026-01-31').n, 10);
+  const idx = [['2026-03-31', 100], ['2026-06-30', 110], ['2026-09-30', 121]];
+  near(T.houseAt([['2026-05-10', 1000]], idx, '2026-12-01'), 1100, 1e-9); assert.equal(T.houseAt([['2026-08-10', 1000]], idx, '2026-12-01'), 1000); assert.equal(T.houseAt([['2026-05-10', 1000]], null, '2026-12-01'), 1000); assert.equal(T.houseAt([['2026-05-10', 1000]], idx, '2026-01-01'), 0);
+});

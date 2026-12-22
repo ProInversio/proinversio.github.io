@@ -5,7 +5,7 @@ import { fund, prices } from './calc.js';
 import { esc, money, signed, date, num } from './format.js';
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const sheet = $('#sheet');
-export const view = { tab: 'fons', range: 'Max', mode: 'gain', busy: false, failed: [], notes: [], q: '', year: '', type: '' };
+export const view = { page: 'home', tab: 'fons', range: 'Max', mode: 'gain', busy: false, failed: [], notes: [], q: '', year: '', type: '' };
 export const today = () => iso(new Date());
 export const col = i => i >= 0 && i < 8 ? `var(--f${i + 1})` : 'var(--other)';
 export const colorOf = id => col(Object.keys(db.funds).indexOf(id));
@@ -15,7 +15,7 @@ export const eur = v => secret(money(v)), sgn = v => secret(signed(v));
 export const qty = v => db.ui.hide ? '••••' : num(v, v && Math.abs(v) < 1 ? 8 : 4);
 export const RANGES = { '1S': 7, '1M': 31, '6M': 183, '1A': 366, 'Max': 1e5 };
 export const TYPE = { buy: 'Compra', sell: 'Venda', transfer: 'Traspàs' };
-export const mine = () => db.txs.filter(t => ['all', 'watch', 'savings', 'loans'].includes(db.ui.port) || t.p === db.ui.port);
+export const mine = () => db.txs.filter(t => ['all', 'watch'].includes(db.ui.port) || t.p === db.ui.port);
 export const cut = (pts, r) => { const from = addDays(today(), -Math.min(RANGES[r], 40000)); return pts.filter(p => p.d >= from); };
 export const pensions = () => new Set(db.ports.filter(p => p.pension).map(p => p.id));
 const tst = $('#toast');
@@ -40,12 +40,12 @@ export const close = () => sheet.close();
 // El botó enrere del mòbil tanca la finestra (o torna a l'anterior) en lloc de sortir de l'app.
 const H = window.history, upper = () => $('[data-up]', sheet); let leaving = false;
 const mark = () => { if (!H.state?.sheet) H.pushState({ sheet: 1 }, ''); };
-if (H.state?.sheet) H.replaceState(null, '');
+if (H.state) H.replaceState(null, '');
 sheet.addEventListener('close', () => document.body.append(tst));
 sheet.addEventListener('close', () => setTimeout(() => { if (!sheet.open && H.state?.sheet && !leaving) { leaving = true; H.back(); } }, 50));
 sheet.addEventListener('cancel', e => { const b = upper(); if (b && e.target === sheet) { e.preventDefault(); b.click(); } });
-addEventListener('popstate', () => { if (leaving) { leaving = false; if (sheet.open) mark(); return; } if (!sheet.open) return; const b = upper(); if (b) { mark(); b.click(); } else close(); });
-export const on = { render: null, update: null };
+addEventListener('popstate', () => { if (leaving) { leaving = false; if (sheet.open) mark(); return; } if (!sheet.open) return on.back(); const b = upper(); if (b) { mark(); b.click(); } else close(); });
+export const on = { render: null, update: null, back: null };
 export function changed(msg, undo) { save(); close(); on.render(); if (msg) toast(msg, undo); }
 /** Fa un canvi que esborra coses i en retorna la manera de recuperar-les. */
 export function erasing(f, again) { const back = keep(); f(); return () => { back(); save(); on.render(); again?.(); }; }

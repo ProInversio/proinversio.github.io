@@ -13,7 +13,9 @@ h1{font-size:20px;font-weight:700;margin:0;letter-spacing:-.02em}
 h2{font-size:17px;font-weight:650;margin:0}
 .tools{display:flex;margin-right:-10px}
 .ico{width:44px;height:44px;display:grid;place-items:center;border-radius:50%}
-.ico:hover{background:var(--soft)}
+@media(hover:hover){.ico:hover{background:var(--soft)}}
+/* Instal·lada, un pessic sense voler deixava la pantalla ampliada i tallada. Al navegador es pot continuar ampliant. */
+@media(display-mode:standalone){html{touch-action:pan-x pan-y}}
 svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .ico svg{width:22px;height:22px}
 .spin svg{animation:r 1s linear infinite}@keyframes r{to{transform:rotate(360deg)}}

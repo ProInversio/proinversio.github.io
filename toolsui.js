@@ -1,7 +1,7 @@
 // Pestanya Eines: cada eina s'obre en una finestra i calcula amb els moviments de la cartera triada.
 import { replay, at, addDays, parseNum, parseImport, sortTx, due, EPS } from './core.js';
 import { db, cache, uid, save, loadCpi, loadInfo, terOf } from './store.js';
-import { fund, prices, fxAt, summary, history, backdate } from './calc.js';
+import { fund, prices, fxAt, summary, history, backdate, guessed, atMarket, since } from './calc.js';
 import * as T from './tools.js';
 import { lineChart } from './chart.js';
 import { esc, money, eur0, num, pct, date, dir } from './format.js';
@@ -9,7 +9,7 @@ import { $, $$, sheet, view, today, colorOf, col, eur, sgn, RANGES, TYPE, mine, 
 
 const share = (v, d = 1) => `${num(v * 100, d, d)} %`, axis = v => db.ui.hide ? '••' : eur0(v);
 const v2 = n => n == null || n === '' ? '' : String(+(+n).toFixed(4)).replace('.', ',');
-const data = () => { const txs = mine(), S = summary(txs, today()), h = history(backdate(txs, today()), today()); return { txs, S, h, est: txs.some(t => t.open), idx: T.growth(h), ids: Object.keys(S.funds).filter(f => S.funds[f].n > EPS).sort((a, b) => S.funds[b].value - S.funds[a].value) }; };
+const data = () => { const txs = mine(), S = summary(txs, today()), h = history(backdate(txs, today()), today()); return { txs, S, h, est: txs.some(guessed), idx: T.growth(history(backdate(atMarket(txs), today()), today())), ids: Object.keys(S.funds).filter(f => S.funds[f].n > EPS).sort((a, b) => S.funds[b].value - S.funds[a].value) }; };
 const EST = '<p class="note"><b>Estimació:</b> com si haguessis tingut l\'últim any les participacions d\'ara. Amb les compres reals sortirà l\'evolució de debò.</p>';
 const NEED = '<p class="note">Per calcular-ho calen les dates reals de les teves compres. Importa-les des de Moviments.</p>';
 const kv = rows => `<ul class="list">${rows.filter(Boolean).map(([k, v, s, c]) => `<li class="item"><span class="n">${k}</span><span class="r v ${c || ''}">${v}</span>${s ? `<span class="s wide">${s}</span>` : ''}</li>`).join('')}</ul>`;
@@ -22,6 +22,8 @@ const balance = (a, d = today()) => at(a.bal, d)?.[1] || 0, cash = d => db.accou
 /** Aportació mensual que ja està programada. */
 const planned = p => db.rules.filter(r => p === 'all' || r.p === p).reduce((a, r) => a + r.eur, 0);
 const yearSales = y => replay(db.txs.filter(t => !pensions().has(t.p))).sales.filter(s => s.d.startsWith(y));
+/** Posició inicial que podria incloure aportacions d'aquest any. */
+const lateOpen = (t, y) => guessed(t) || (t.open && t.d >= y);
 const pensionPut = y => { const P = pensions(); return db.txs.filter(t => P.has(t.p) && t.t === 'buy' && !t.open && t.d.startsWith(y)).reduce((a, t) => a + t.n * t.px * (t.fx || 1) + (t.fee || 0), 0); };
 
 /* ---------- Entendre la cartera ---------- */
@@ -76,12 +78,12 @@ async function companies() {
     <p class="note">Dades del Financial Times.${none.length ? ` Sense dades de ${none.map(r => esc(fund(r.f).name)).join(', ')}.` : ''} No s'hi compten els dipòsits ni els futurs que tenen alguns fons.</p>` : '<p class="note">No s\'han trobat les dades dels teus fons ara mateix.</p>');
 }
 async function real() {
-  const { S, est } = data(); if (est) return show('Guany real', `<p class="note" style="margin-top:0">El que has guanyat un cop descomptada la ${term('infl', 'inflació')}.</p>${NEED}`);
-  show('Guany real', '<p class="note">Consultant la inflació a l\'INE…</p>'); const node = $('.in', sheet), cpi = await loadCpi(), r = T.inflate(S.flows, cpi); if (!node.isConnected) return;
+  const { S, est, txs } = data(), m = summary(atMarket(txs), today()), from = since(txs); if (est) return show('Guany real', `<p class="note" style="margin-top:0">El que has guanyat un cop descomptada la ${term('infl', 'inflació')}.</p>${NEED}`);
+  show('Guany real', '<p class="note">Consultant la inflació a l\'INE…</p>'); const node = $('.in', sheet), cpi = await loadCpi(), r = T.inflate(m.flows, cpi); if (!node.isConnected) return;
   if (!r) return show('Guany real', '<p class="note">No s\'ha pogut consultar la inflació. Torna-ho a provar més tard.</p>');
-  const g = S.value - r.value, inf = r.value - S.invested;
-  show('Guany real', `<p class="mid ${dir(g)}">${sgn(g)}</p><p style="margin:0">El que has guanyat de debò, un cop descomptada la ${term('infl', 'inflació')}.</p>${kv([['Has posat', eur(S.invested), 'Descomptant-hi el que has retirat'], ['La inflació se n\'ha menjat', eur(inf)], ['Hauries de tenir per no perdre', eur(r.value)], ['Tens', eur(S.value)]])}
-    <p class="note">Amb l'IPC general d'Espanya de l'INE fins al ${date(r.d, { month: 'long', year: 'numeric' })}. El dels mesos següents encara no hi és.</p>`);
+  const g = S.value - r.value, inf = r.value - m.invested;
+  show('Guany real', `<p class="mid ${dir(g)}">${sgn(g)}</p><p style="margin:0">El que has guanyat de debò, un cop descomptada la ${term('infl', 'inflació')}.</p>${kv([[from ? 'Tenies i has posat' : 'Has posat', eur(m.invested), from ? `El que valia el ${date(from)}, més les aportacions` : 'Descomptant-hi el que has retirat'], ['La inflació se n\'ha menjat', eur(inf)], ['Hauries de tenir per no perdre', eur(r.value)], ['Tens', eur(S.value)]])}
+    <p class="note">Amb l'IPC general d'Espanya de l'INE fins al ${date(r.d, { month: 'long', year: 'numeric' })}. El dels mesos següents encara no hi és.${from ? ` Es compta des del ${date(from)}, quan comencen les dades.` : ''}</p>`);
 }
 
 /* ---------- Costos i impostos ---------- */
@@ -104,7 +106,7 @@ function withdraw() {
     o.innerHTML = `${e > max + .01 ? `<div class="warn" style="margin:12px 0 0">D'aquest fons en tens ${eur(max)}. Es calcula retirar-ho tot.</div>` : ''}${kv([['Retires', eur(s.got), `${num(s.n)} participacions`], [term('plus'), sgn(s.gain), `Et van costar ${eur(s.cost)}`, dir(s.gain)], ['Impost aproximat', eur(tax), s.gain < 0 ? 'Una pèrdua es pot compensar amb altres guanys' : ''], ['Et quedaria', eur(s.got - tax)]])}`; });
 }
 function limit() {
-  const y = today().slice(0, 4), put = pensionPut(y), left = Math.max(0, T.PENSION_MAX - put), P = pensions(), hasOpen = db.txs.some(t => P.has(t.p) && t.open);
+  const y = today().slice(0, 4), put = pensionPut(y), left = Math.max(0, T.PENSION_MAX - put), P = pensions(), hasOpen = db.txs.some(t => P.has(t.p) && lateOpen(t, y));
   show('Límit del pla de pensions', !P.size ? '<p class="note">No tens cap cartera marcada com a pla de pensions. Ho pots canviar a Configuració.</p>' : `${hasOpen ? `<div class="warn">Falten les teves aportacions reals: la posició inicial del pla no hi compta perquè no se'n saben les dates. Afegeix-les abans de refiar-te d'aquesta xifra.</div>` : ''}<p class="mid">${eur(put)}</p><p style="margin:0">aportats el ${y}, d'un màxim de ${eur(T.PENSION_MAX)}.</p><div class="meter"><div style="width:${Math.min(100, put / T.PENSION_MAX * 100)}%"></div></div>
     ${put > T.PENSION_MAX ? '<div class="warn">Has passat el límit. L\'excés s\'ha de retirar abans del 30 de juny de l\'any que ve per evitar una sanció.</div>' : hasOpen ? '' : `<p>Encara hi pots posar <b>${eur(left)}</b> aquest any.</p>`}
     <p class="note">El límit és per a tots els teus plans individuals junts. La deducció no pot passar del 30 % del que guanyes treballant. Els plans d'empresa tenen un límit més alt.</p>`);
@@ -119,7 +121,7 @@ const portName = () => db.ports.find(p => p.id === db.ui.port)?.name || 'Totes l
 const paid = t => t.n * t.px * (t.fx || 1) + (t.t === 'buy' ? 1 : -1) * (t.fee || 0);
 function report(y, F) {
   const all = mine(), end = y === today().slice(0, 4) ? today() : y + '-12-31', inY = sortTx(all.filter(t => !t.open && t.d.startsWith(y))), S = summary(all.filter(t => t.d <= end), end), h = history(all.filter(t => t.d <= end), end), g0 = h.filter(p => p.d < y + '-01-01').at(-1)?.gain || 0;
-  const P = pensions(), sales = replay(all.filter(t => !P.has(t.p))).sales.filter(s => s.d.startsWith(y)), sum = (l, f) => l.reduce((a, x) => a + f(x), 0), buys = inY.filter(t => t.t === 'buy'), sells = inY.filter(t => t.t === 'sell'), D = d => date(d, { day: '2-digit', month: '2-digit', year: 'numeric' }), hasOpen = all.some(t => t.open);
+  const P = pensions(), sales = replay(all.filter(t => !P.has(t.p))).sales.filter(s => s.d.startsWith(y)), sum = (l, f) => l.reduce((a, x) => a + f(x), 0), buys = inY.filter(t => t.t === 'buy'), sells = inY.filter(t => t.t === 'sell'), D = d => date(d, { day: '2-digit', month: '2-digit', year: 'numeric' }), hasOpen = all.some(guessed);
   const ids = Object.keys(S.funds).filter(f => S.funds[f].n > EPS), value = f => S.funds[f].n * (at(prices(f), end)?.[1] || 0) * fxAt(fund(f).ccy, end), tv = sum(ids, value);
   F.download(F.makePdf([{ h1: `Informe ${y}` }, { p: `ProInversió · ${portName()} · fet el ${D(today())}` }, { h2: 'Resum' },
     { table: [['Concepte', 'Import'], ['Aportacions', money(sum(buys, paid))], ['Retirades', money(sum(sells, paid))], ['Plusvàlues realitzades', money(sum(sales, s => s.gain))], ...(hasOpen ? [] : [['Guany de l\'any, cobrat o no', money((h.at(-1)?.gain || 0) - g0)]]), [`Valor el ${D(end)}`, money(tv)]], w: [.7, .3], right: [1], head: true },
@@ -169,7 +171,7 @@ function calendar() {
   const y = today().slice(0, 4), ok = t => t.t === 'buy' && !t.open, put = mine().filter(t => ok(t) && t.d.startsWith(y)), done = put.reduce((a, t) => a + paid(t), 0), inPort = r => db.ui.port === 'all' || r.p === db.ui.port, next = [];
   for (const r of db.rules.filter(inPort)) for (const d of due({ ...r, last: today() }, addDays(today(), 183))) next.push([d, r]); next.sort((a, b) => a[0] < b[0] ? -1 : 1); const coming = next.filter(x => x[0].startsWith(y)).reduce((a, x) => a + x[1].eur, 0);
   const by = {}; for (const t of put) by[t.d.slice(0, 7)] = (by[t.d.slice(0, 7)] || 0) + paid(t);
-  show('Calendari d\'aportacions', `<p class="mid">${eur(done)}</p><p style="margin:0">aportats el ${y}.${coming ? ` Amb el que tens previst, acabaries l'any amb ${eur(done + coming)}.` : ''}${mine().some(t => t.open) ? ' No hi compta la posició inicial, perquè no se\'n saben les dates.' : ''}</p>
+  show('Calendari d\'aportacions', `<p class="mid">${eur(done)}</p><p style="margin:0">aportats el ${y}.${coming ? ` Amb el que tens previst, acabaries l'any amb ${eur(done + coming)}.` : ''}${mine().some(t => lateOpen(t, y)) ? ' No hi compta la posició inicial, perquè no se\'n saben les dates.' : ''}</p>
     ${Object.keys(by).length ? kv(Object.entries(by).sort().reverse().map(([m, v]) => [date(m + '-01', { month: 'long' }), eur(v)])) : ''}
     <h2 class="sp">Properes</h2>${next.length ? kv(next.slice(0, 12).map(([d, r]) => [date(d), eur(r.eur), `${r.f === '*' ? 'Repartida pels pesos objectiu' : esc(fund(r.f).name)}${r.remind ? ' · amb recordatori' : ''}`])) : '<p class="note">No tens cap aportació periòdica.</p>'}
     <div class="acts"><button class="btn p" data-rules>Gestiona les aportacions</button></div>`);
@@ -214,6 +216,6 @@ const TOOLS = [
 export const openTool = k => TOOLS.flatMap(g => g[1]).find(t => t[0] === k)[2]();
 export function toolList() {
   const { idx, h } = data(), M = T.byMonth(idx), y = Object.keys(M).sort().at(-1), { now } = T.drawdown(idx), g = db.goals[0], hint = {
-    months: y && `${y}: ${pct(M[y].total)}`, falls: h.length > 1 && (now > -.0005 ? 'Al màxim' : pct(now)), goals: g && share(Math.min(1, goalValue(g) / g.target), 0), wealth: db.accounts.length && eur(summary(db.txs, today()).value + cash()), limit: pensions().size && !db.txs.some(t => pensions().has(t.p) && t.open) && eur(Math.max(0, T.PENSION_MAX - pensionPut(today().slice(0, 4)))) + ' lliures' };
+    months: y && `${y}: ${pct(M[y].total)}`, falls: h.length > 1 && (now > -.0005 ? 'Al màxim' : pct(now)), goals: g && share(Math.min(1, goalValue(g) / g.target), 0), wealth: db.accounts.length && eur(summary(db.txs, today()).value + cash()), limit: pensions().size && !db.txs.some(t => pensions().has(t.p) && lateOpen(t, today().slice(0, 4))) && eur(Math.max(0, T.PENSION_MAX - pensionPut(today().slice(0, 4)))) + ' lliures' };
   return TOOLS.map(([n, l], i) => `<h2 ${i ? 'class="sp"' : ''}>${n}</h2><ul class="list">${l.map(([k, t]) => `<li><button class="item tool" data-tool="${k}"><span class="n">${t}</span><span class="r s">${hint[k] || ''}</span></button></li>`).join('')}</ul>`).join('');
 }

@@ -50,6 +50,15 @@ export function checkBackup(o) {
 const list = x => Array.isArray(x) ? x : [];
 export function restore(o) { checkBackup(o); db = { ...blank(), stamps: db.stamps, sync: db.sync, ports: o.ports, funds: o.funds, txs: o.txs, rules: list(o.rules), goals: list(o.goals), accounts: list(o.accounts), ui: { ...db.ui, port: o.ports.length === 1 ? o.ports[0].id : 'all' } }; save(); }
 
+/** Afegeix els moviments d'un fitxer sense tocar la resta; els que tenen el mateix id se substitueixen. */
+export function combine(o, dry) {
+  checkBackup(o); const ids = new Set(o.txs.map(t => t.id)), P = new Set(o.txs.map(t => t.p)), rep = db.txs.filter(t => ids.has(t.id)).length;
+  const n = { rep, add: o.txs.length - rep, old: db.txs.filter(t => P.has(t.p) && !ids.has(t.id)).length }; if (dry) return n;
+  for (const p of o.ports) if (!db.ports.some(x => x.id === p.id)) db.ports.push(p);
+  for (const k in o.funds) db.funds[k] ??= o.funds[k];
+  db.txs = [...db.txs.filter(t => !ids.has(t.id)), ...o.txs]; save(); return n;
+}
+
 export async function api(path, params, body) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 25000);
   try {

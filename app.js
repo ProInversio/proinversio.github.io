@@ -1,6 +1,6 @@
 import { replay, xirr, at, addDays, parseNum, parseImport, sortTx, versus, rebalance, due, guessRegion, REGIONS, EPS } from './core.js';
-import { db, cache, save, uid, backup, restore, refresh, search, INDEXES, indexKey, indexName, terOf } from './store.js';
-import { fund, reset, prices, fxAt, quote, summary, history, backdate } from './calc.js';
+import { db, cache, save, uid, backup, restore, combine, refresh, search, INDEXES, indexKey, indexName, terOf } from './store.js';
+import { fund, reset, prices, fxAt, quote, summary, history, backdate, guessed, atMarket, since } from './calc.js';
 import { pushState, enablePush, disablePush, testPush } from './push.js';
 import { sync, join, newCode, validCode } from './sync.js';
 import { lineChart } from './chart.js';
@@ -52,8 +52,8 @@ function render() {
   <div class="cols"><div><section class="card"><div class="row"><h2>Evolució</h2>${seg([['gain', 'Guany'], ['value', 'Valor'], ['index', 'Índex']], view.mode, 'mode', 'Què es mostra')}</div>
     <div class="chart" id="chart"></div>
     ${view.mode === 'value' ? '<div class="legend"><span><i style="background:var(--s1)"></i>Valor</span><span><i style="background:var(--ink2)"></i>Cost de compra</span></div>' : ''}
-    ${view.mode !== 'index' && txs.some(t => t.open) ? '<p class="note"><b>Estimació:</b> com si haguessis tingut tot aquest temps les participacions d\'ara. Amb les compres reals sortirà l\'evolució de debò.</p>' : ''}
-    ${view.mode === 'index' && !txs.some(t => t.open) ? '<div class="legend"><span><i style="background:var(--s1)"></i>La teva cartera</span><span><i style="background:var(--f2)"></i>Els mateixos diners a l\'índex</span></div>' : ''}
+    ${view.mode !== 'index' && txs.some(guessed) ? '<p class="note"><b>Estimació:</b> com si haguessis tingut tot aquest temps les participacions d\'ara. Amb les compres reals sortirà l\'evolució de debò.</p>' : ''}
+    ${view.mode === 'index' && !txs.some(guessed) ? '<div class="legend"><span><i style="background:var(--s1)"></i>La teva cartera</span><span><i style="background:var(--f2)"></i>Els mateixos diners a l\'índex</span></div>' + (since(txs) ? `<p class="note">${sinceNote(txs)}</p>` : '') : ''}
     ${view.mode === 'index' ? `<label>Índex<select id="ix">${Object.entries(INDEXES).map(([k, n]) => `<option value="${k}" ${indexKey() === '_index:' + k ? 'selected' : ''}>${n}</option>`).join('')}${Object.entries(db.funds).filter(([, f]) => f.ccy === 'EUR').map(([k, f]) => `<option value="${esc(k)}" ${indexKey() === k ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>` : ''}
     <div class="row" style="margin-top:10px">${seg(Object.keys(RANGES).map(k => [k, k]), view.range, 'range', 'Període')}</div></section></div>
   <div><div class="tabs">${seg([['fons', 'Fons'], ['mov', 'Moviments'], ['ana', 'Anàlisi'], ['eines', 'Eines']], view.tab, 'tab', 'Secció')}</div>
@@ -69,13 +69,13 @@ function renderWatch() {
       <span class="s chg">${c(1, 'Últim dia')}${c(30, '1 mes')}${c(182, '6 mesos')}${c(365, '1 any')}</span><span class="s wide">${stamp(f, l?.[0])}</span></button></li>`; }).join('')}</ul></section>`;
 }
 const indexPrices = () => cache[indexKey()]?.p;
-const flowsOf = txs => summary(txs, today()).flows;
+const sinceNote = txs => since(txs) ? ` Des del ${date(since(txs))}, quan comencen les dades.` : '';
 function drawMain(txs) {
   const el = $('#chart'); if (!el) return;
   const mode = view.mode, h = history(backdate(txs, today()), today()), ax = v => db.ui.hide ? '••' : eur0(v);
   if (mode === 'index') {
-    if (txs.some(t => t.open)) { el.innerHTML = '<p class="note">Per comparar-ho amb l\'índex calen les dates reals de les teves compres. Importa-les des de Moviments.</p>'; return; }
-    const idx = versus(flowsOf(txs), indexPrices(), h.map(p => p.d));
+    if (txs.some(guessed)) { el.innerHTML = '<p class="note">Per comparar-ho amb l\'índex calen les dates reals de les teves compres. Importa-les des de Moviments.</p>'; return; }
+    const m = atMarket(txs), h = history(m, today()), idx = versus(summary(m, today()).flows, indexPrices(), h.map(p => p.d));
     if (!idx) { el.innerHTML = '<p class="note">Encara no hi ha dades de l\'índex per a aquestes dates.</p>'; return; }
     const pts = cut(h.map(p => ({ ...p, idx: idx.get(p.d) })), view.range);
     return lineChart(el, { pts, zero: true, axis: ax, label: `El teu guany comparat amb ${indexName()}`, lines: [{ key: 'gain', color: 'var(--s1)' }, { key: 'idx', color: 'var(--f2)' }],
@@ -97,7 +97,7 @@ function fundList(S, open) {
 function txRow(t, single) {
   const f = fund(t.f), px = t.t === 'sell' || t.t === 'buy' ? quote(t.f, today()) : null, paid = t.n * t.px * (t.fx || 1), g = t.t === 'buy' ? t.n * px - paid - (t.fee || 0) : null;
   return `<li><button class="item" data-tx="${esc(t.id)}"><span class="n">${single ? '' : esc(f.name) + (t.to ? ' → ' + esc(fund(t.to.f).name) : '')}${single ? TYPE[t.t] : ''}</span><span class="r v">${eur(paid)}</span>
-    <span class="s">${single ? '' : TYPE[t.t] + ' · '}${t.open ? 'Posició inicial' : date(t.d)} · ${num(t.n)} × ${num(t.px, 4, 2)} ${esc(f.ccy)}</span>
+    <span class="s">${single ? '' : TYPE[t.t] + ' · '}${t.open ? 'Posició inicial' + (guessed(t) ? '' : ' del ' + date(t.d)) : date(t.d)} · ${num(t.n)} × ${num(t.px, 4, 2)} ${esc(f.ccy)}</span>
     <span class="r s ${g == null ? '' : dir(g)}">${g == null ? '' : `${sgn(g)} · ${pct(g / paid)}`}</span>${t.note || t.tags?.length ? `<span class="s wide">${esc(t.note)} ${(t.tags || []).map(x => `<b class="tag">#${esc(x)}</b>`).join(' ')}</span>` : ''}</button></li>`;
 }
 const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -121,9 +121,9 @@ function split(rows, total) {
 function analysis(S, open, txs) {
   if (!open.length) return taxes();
   const max = Math.max(...open.map(f => Math.abs(S.funds[f].gain)), 1), neg = open.some(f => S.funds[f].gain < 0);
-  const first = sortTx(txs)[0].d, hasOpen = txs.some(t => t.open), end = [today(), S.value], r = hasOpen ? null : xirr([...S.flows, end]);
+  const first = sortTx(txs)[0].d, hasOpen = txs.some(guessed), M = summary(atMarket(txs), today()), end = [today(), S.value], r = hasOpen ? null : xirr([...M.flows, end]);
   const long = addDays(first, 365) <= today();
-  const idx = versus(S.flows, indexPrices(), [today()])?.get(today()), ri = idx == null ? null : xirr([...S.flows, [today(), S.invested + idx]]);
+  const idx = versus(M.flows, indexPrices(), [today()])?.get(today()), ri = idx == null ? null : xirr([...M.flows, [today(), M.invested + idx]]);
   const reg = {}; for (const f of open) { const k = fund(f).region || guessRegion(fund(f).name); reg[k] = (reg[k] || 0) + S.funds[f].value; }
   const rows = view.by === 'reg' ? REGIONS.filter(k => reg[k]).map(k => ({ n: k, v: reg[k], c: col(REGIONS.indexOf(k)) })).sort((a, b) => b.v - a.v) : open.map(f => ({ n: fund(f).name, v: S.funds[f].value, c: colorOf(f) }));
   return `<div class="row"><h2>Repartiment</h2>${seg([['fund', 'Fons'], ['reg', 'Regió']], view.by || 'fund', 'by', 'Repartiment per')}</div>${split(rows, S.value)}
@@ -132,7 +132,7 @@ function analysis(S, open, txs) {
     return `<div class="bar"><span>${esc(fund(f).name)}</span><span class="${dir(g)}">${sgn(g)}</span><div class="t"><div style="left:${l}%;width:${w}%;background:${g < 0 ? 'var(--f8)' : 'var(--s1)'};border-radius:${g < 0 ? '4px 0 0 4px' : '0 4px 4px 0'}"></div></div></div>`; }).join('')}
   <h2 class="sp">Rendibilitat anual (${term('tir')})</h2>
   ${r == null || !long ? `<p class="note">${hasOpen ? 'Es podrà calcular quan hi hagi les compres amb la data real en lloc de la posició inicial.' : 'Es calcula a partir d\'un any d\'historial.'}</p>`
-    : `<p class="mid ${dir(r)}">${pct(r)}</p><p class="note">Interès anual equivalent, tenint en compte quan vas posar cada import.${ri == null ? '' : ` Amb els mateixos diners a ${esc(indexName())} hauria estat ${pct(ri)}.`}</p>`}
+    : `<p class="mid ${dir(r)}">${pct(r)}</p><p class="note">Interès anual equivalent, tenint en compte quan vas posar cada import.${ri == null ? '' : ` Amb els mateixos diners a ${esc(indexName())} hauria estat ${pct(ri)}.`}${sinceNote(txs)}</p>`}
   ${taxes()}`;
 }
 function targets(S) {
@@ -234,7 +234,7 @@ function txSheet(tx, preFund) {
     if (!(fee >= 0)) return err('La comissió no és un número vàlid.');
     if (!(fx > 0)) return err('Falta el canvi a euros.');
     const o = { id: t.id || uid(), p: F.p.value, f: F.f.value, d: F.d.value, t: type, n, px };
-    if (fx !== 1) o.fx = fx; if (fee && type !== 'transfer') o.fee = fee; if (t.open && F.d.value === t.d) o.open = true;
+    if (fx !== 1) o.fx = fx; if (fee && type !== 'transfer') o.fee = fee; if (t.open && F.d.value === t.d) o.open = t.open;
     const note = F.note.value.trim(), tags = [...new Set(F.tags.value.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean))]; if (note) o.note = note; if (tags.length) o.tags = tags;
     if (t.auto) o.auto = true;
     if (type === 'transfer') { const tn = parseNum(F.tn.value), tpx = parseNum(F.tpx.value);
@@ -298,7 +298,7 @@ function importSheet() {
   const look = () => {
     res = parseImport($('#it').value); const r = res.rows, box = $('#iv'); if (!$('#it').value.trim()) { box.innerHTML = ''; return; }
     if (!r.length) { box.innerHTML = '<p class="err">No hi he trobat cap moviment. Cal que hi hagi el símbol (0P…), la data, la quantitat i el preu.</p>'; return; }
-    const ds = r.map(x => x.d).sort(), p = $('#ip').value, op = db.txs.some(t => t.p === p && t.open);
+    const ds = r.map(x => x.d).sort(), p = $('#ip').value, op = db.txs.some(t => t.p === p && guessed(t));
     const dup = r.filter(x => exists(x, p)).length;
     box.innerHTML = `<p><b>${r.length} moviments</b>, del ${date(ds[0])} al ${date(ds.at(-1))}.${res.bad ? ` ${res.bad} línies no s'han pogut llegir.` : ''}${dup ? ` ${dup} ja hi són i no es repetiran.` : ''}</p>
       <ul class="list">${r.slice(0, 3).map(x => `<li class="item"><span class="n">${esc(nameOf(x))}</span><span class="r">${num(x.n)} × ${num(x.px, 4)}</span><span class="s">${TYPE[x.t]} · ${date(x.d)}</span></li>`).join('')}</ul>
@@ -311,7 +311,7 @@ function importSheet() {
   const exists = (x, p) => { const k = key(x.sym)?.[0]; return k && db.txs.some(t => t.p === p && t.f === k && t.d === x.d && t.t === x.t && !t.open && Math.abs(t.n - x.n) < 1e-6 && Math.abs(t.px - x.px) < 1e-6); };
   const go = async () => {
     const p = $('#ip').value, fresh = res.rows.filter(x => !exists(x, p));
-    if ($('#io')?.checked) db.txs = db.txs.filter(t => !(t.p === p && t.open));
+    if ($('#io')?.checked) db.txs = db.txs.filter(t => !(t.p === p && guessed(t)));
     const ids = [];
     for (const x of fresh) {
       let k = key(x.sym)?.[0]; if (!k) { k = uid(); const is = !x.sym.startsWith('0P'); db.funds[k] = { name: x.name || x.sym, symbol: is ? '' : x.sym, isin: is ? x.sym : '', ccy: 'EUR' }; }
@@ -333,7 +333,7 @@ async function shotSheet(imgs, p) {
   if (!node.isConnected) return;
   // Dues captures seguides solen repetir files.
   rows = rows.filter((r, i) => rows.findIndex(x => ['sym', 'isin', 'd', 't', 'n', 'px'].every(k => x[k] === r[k])) === i);
-  const idOf = r => Object.entries(db.funds).find(([, f]) => (r.sym && f.symbol?.split('.')[0] === r.sym) || (r.isin && f.isin === r.isin))?.[0], v = n => n == null || isNaN(n) ? '' : String(n).replace('.', ','), op = db.txs.some(t => t.p === p && t.open);
+  const idOf = r => Object.entries(db.funds).find(([, f]) => (r.sym && f.symbol?.split('.')[0] === r.sym) || (r.isin && f.isin === r.isin))?.[0], v = n => n == null || isNaN(n) ? '' : String(n).replace('.', ','), op = db.txs.some(t => t.p === p && guessed(t));
   if (!rows.length) return show('Captures', '<p>No hi he sabut trobar cap moviment. Prova amb una captura més nítida o que es vegi la data, les participacions i el preu.</p><div class="acts"><button class="btn p" data-addtx>Escriu-lo a mà</button></div>');
   show('Revisa els moviments', `<p class="note" style="margin-top:0">La lectura pot fallar algun número: compara'ls amb la captura.</p>${lost ? `<div class="warn">${lost === 1 ? 'Hi ha 1 fila que no s\'ha pogut llegir' : `Hi ha ${lost} files que no s'han pogut llegir`}. Afegeix-la a mà o torna-ho a provar amb una captura més gran.</div>` : ''}<form id="of">${rows.map((r, i) => `<fieldset data-r="${i}"><label class="check"><input type="checkbox" name="ok" checked>Moviment ${i + 1}</label>
       <label>Fons<select name="f"><option value="">Tria el fons…</option>${Object.entries(db.funds).map(([k, f]) => `<option value="${esc(k)}" ${k === idOf(r) ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
@@ -344,7 +344,7 @@ async function shotSheet(imgs, p) {
     for (const s of $$('fieldset', e.target)) { const E = s.elements; if (!E.ok.checked) continue; const t = { id: uid(), p, f: E.f.value, d: E.d.value, t: E.t.value, n: parseNum(E.n.value), px: parseNum(E.px.value) };
       if (!t.f || !t.d || !(t.n > 0) || !(t.px > 0)) { s.scrollIntoView({ block: 'center' }); return say(`Falta alguna dada del moviment ${+s.dataset.r + 1}.`); }
       if (db.txs.some(x => x.p === p && x.f === t.f && x.d === t.d && x.t === t.t && !x.open && Math.abs(x.n - t.n) < 1e-6 && Math.abs(x.px - t.px) < 1e-6)) dup++; else out.push(t); }
-    if ($('#oo')?.checked) db.txs = db.txs.filter(t => !(t.p === p && t.open)); db.txs.push(...out); save(); await update(true);
+    if ($('#oo')?.checked) db.txs = db.txs.filter(t => !(t.p === p && guessed(t))); db.txs.push(...out); save(); await update(true);
     for (const t of out) if (fund(t.f).ccy !== 'EUR') t.fx = fxAt(fund(t.f).ccy, t.d); changed(`${out.length} moviments desats${dup ? `, ${dup} ja hi eren` : ''}`);
   };
 }
@@ -379,6 +379,9 @@ async function pushPanel() {
 function restoreFile() {
   const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json';
   i.onchange = async () => { try { const o = JSON.parse(await i.files[0].text());
+    if (o.combina) { const n = combine(o, true);
+      show('Afegeix els moviments', `<p>S'hi afegiran <b>${n.add}</b> moviments${n.rep ? ` i se'n substituiran ${n.rep}` : ''}. La resta de les teves dades no canvia.</p>${n.old ? `<div class="warn">En aquestes carteres ja hi ha ${n.old} moviments més. Si són compres que també surten al fitxer, quedaran duplicades: revisa-ho abans.</div>` : ''}<div class="acts"><button class="btn" data-close>Cancel·la</button><button class="btn p" id="ro">Afegeix-los</button></div>`);
+      $('#ro').onclick = () => { combine(o); close(); render(); toast('Moviments afegits'); update(true); }; return; }
     const go = () => { restore(o); close(); render(); toast('Còpia carregada'); update(true); };
     if (!db.txs.length) return go();
     show('Carrega la còpia', `<p>Substituirà els ${db.txs.length} moviments que hi ha ara pels ${o.txs?.length ?? 0} de la còpia.</p><div class="acts"><button class="btn" data-close>Cancel·la</button><button class="btn p" id="ro">Substitueix</button></div>`);

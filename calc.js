@@ -40,14 +40,20 @@ export function history(txs, day) {
     by.forEach((s, i) => { while (ix[i] + 1 < s.length && s[ix[i] + 1].d <= d) ix[i]++; const x = s[ix[i]]; if (x) { o.value += x.value; o.cost += x.cost; o.gain += x.gain; if (x.d === d) o.flow += x.flow; } }); return o; });
 }
 
+/** Posició inicial sense data real (open: true). Amb open: 'saldo' se sap què hi havia aquell dia, però no quan es va comprar. */
+export const guessed = t => t.open === true;
+/** Els saldos inicials, valorats a mercat el dia que comencen: així el rendiment es compta des d'aquell dia. */
+export const atMarket = txs => txs.map(t => { if (t.open !== 'saldo') return t; const p = at(prices(t.f), t.d); return p ? { ...t, px: p[1], fx: fxAt(fund(t.f).ccy, t.d) } : t; });
+/** Primer dia dels saldos inicials, si n'hi ha. */
+export const since = txs => txs.filter(t => t.open === 'saldo').map(t => t.d).sort()[0] || null;
 /** Sense les dates reals de compra, l'evolució s'estima amb les participacions d'ara i l'últim any d'històric. */
 export function backdate(txs, day) {
-  const open = txs.filter(t => t.open), firsts = open.map(t => cache[t.f]?.p?.[0]?.[0]);
+  const open = txs.filter(guessed), firsts = open.map(t => cache[t.f]?.p?.[0]?.[0]);
   if (!open.length || firsts.some(d => !d)) return txs;
-  const from = [...firsts, addDays(day, -366)].sort().at(-1); return txs.map(t => t.open && t.d > from ? { ...t, d: from } : t);
+  const from = [...firsts, addDays(day, -366)].sort().at(-1); return txs.map(t => guessed(t) && t.d > from ? { ...t, d: from } : t);
 }
 /** Guany entre una data i avui, sense comptar les aportacions. */
 export function gained(txs, from, day) {
-  const h = history(backdate(txs, day), day); if (h.length < 2) return null;
+  const h = history(backdate(atMarket(txs), day), day); if (h.length < 2) return null;
   const a = h.filter(p => p.d <= from).at(-1), b = h.at(-1); return { gain: b.gain - (a?.gain || 0), base: (a?.value || 0) + h.filter(p => p.d > (a?.d || '')).reduce((s, p) => s + Math.max(0, p.flow), 0) };
 }

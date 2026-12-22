@@ -198,8 +198,8 @@ export default {
   async scheduled(ev, env, ctx) { ctx.waitUntil(daily(env)); },
   async fetch(req, env) {
     const o = req.headers.get('Origin') || '', ok = ORIGINS.test(o), url = new URL(req.url), isPush = PUSH_PATHS.includes(url.pathname);
-    const h = { 'Content-Type': 'application/json', 'Cache-Control': isPush || url.pathname === '/search' ? 'no-store' : 'public, max-age=900', Vary: 'Origin', ...(ok && { 'Access-Control-Allow-Origin': o }) };
-    const out = (s, b) => new Response(JSON.stringify(b), { status: s, headers: s === 200 ? h : { ...h, 'Cache-Control': 'no-store' } });
+    const h = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin', ...(ok && { 'Access-Control-Allow-Origin': o }) };
+    const out = (s, b) => new Response(JSON.stringify(b), { status: s, headers: h });
     if (!ok) return out(403, { error: 'Origen no permès' });
     if (req.method !== (isPush && url.pathname !== '/key' ? 'POST' : 'GET')) return out(405, { error: 'Mètode no permès' });
     try { return out(...(isPush ? await push(url.pathname, req.method === 'POST' ? await req.json() : null, env) : await handle(url))); }

@@ -67,8 +67,9 @@ export function addLatest(r, p, today) {
 async function plan(r, symbol) {
   const code = PLANS[symbol]; if (!code) return r;
   try {
-    const html = await get(`https://www.quefondos.com/es/planes/ficha/index.html?isin=${code}`, 'text'), p = parsePlan(html);
-    if (!p) throw Error(`QueFondos: sense valor (${html.length}, ${text(html).replace(/\s+/g, ' ').slice(0, 120)})`);
+    // La pàgina de mòbil és més curta; la d'escriptori, a vegades, arriba sense l'última valoració.
+    let p = null; for (const m of ['m/', '']) p ||= parsePlan(await get(`https://www.quefondos.com/${m}es/planes/ficha/index.html?isin=${code}`, 'text'));
+    if (!p) throw Error('QueFondos: sense valor');
     return addLatest(r, p, new Date().toISOString().slice(0, 10));
   } catch (e) { return { ...r, warning: e.message }; }
 }

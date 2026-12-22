@@ -18,7 +18,7 @@ export function lineChart(el, { pts, lines, axis, tip, zero, marks = [], ref, la
   const span = (t1 - t0) / 864e5, n = W > 600 ? 6 : 3;
   for (let i = 0; i < n; i++) {
     const d = new Date(t0 + (t1 - t0) * (i + .5) / n);
-    const txt = d.toLocaleDateString('ca-ES', span > 200 ? { month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short' });
+    const txt = span > 200 ? `${d.toLocaleDateString('ca-ES', { month: 'short' })} ${String(d.getFullYear()).slice(2)}` : d.toLocaleDateString('ca-ES', { day: 'numeric', month: 'short' });
     s += `<text x="${X(d.toISOString().slice(0, 10))}" y="${H - 5}" text-anchor="middle">${esc(txt)}</text>`;
   }
   for (const l of lines) {

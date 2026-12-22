@@ -2,7 +2,7 @@
 import { iso, addDays } from './core.js';
 import { db, cache, save } from './store.js';
 import { fund, prices } from './calc.js';
-import { esc, money, signed, date } from './format.js';
+import { esc, money, signed, date, num } from './format.js';
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const sheet = $('#sheet');
 export const view = { tab: 'fons', range: 'Max', mode: 'gain', busy: false, failed: [], notes: [], q: '', year: '', type: '' };
@@ -11,6 +11,8 @@ export const col = i => i >= 0 && i < 8 ? `var(--f${i + 1})` : 'var(--other)';
 export const colorOf = id => col(Object.keys(db.funds).indexOf(id));
 const secret = h => db.ui.hide ? '•••• €' : h;
 export const eur = v => secret(money(v)), sgn = v => secret(signed(v));
+/** Participacions: amb el preu al costat permetrien calcular l'import. */
+export const qty = v => db.ui.hide ? '••••' : num(v);
 export const RANGES = { '1S': 7, '1M': 31, '6M': 183, '1A': 366, 'Max': 1e5 };
 export const TYPE = { buy: 'Compra', sell: 'Venda', transfer: 'Traspàs' };
 export const mine = () => db.txs.filter(t => db.ui.port === 'all' || db.ui.port === 'watch' || t.p === db.ui.port);
@@ -26,10 +28,17 @@ export const legend = rows => `<div class="legend">${rows.map(([n, c]) => `<span
 export const say = m => { const x = $('.err', sheet); x.hidden = false; x.textContent = m; };
 
 export function show(title, html, back) {
-  sheet.innerHTML = `<div class="in"><div class="row">${back ? `<button class="ico" data-tool="${back}" aria-label="Enrere"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>` : ''}<h2>${esc(title)}</h2><button class="ico" data-close aria-label="Tanca"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>${html}</div>`;
-  if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0;
+  sheet.innerHTML = `<div class="in"><div class="row">${back ? `<button class="ico" data-up data-tool="${back}" aria-label="Enrere"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>` : ''}<h2>${esc(title)}</h2><button class="ico" data-close aria-label="Tanca"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>${html}</div>`;
+  if (!sheet.open) { sheet.showModal(); mark(); } sheet.scrollTop = 0;
 }
 export const close = () => sheet.close();
+// El botó enrere del mòbil tanca la finestra (o torna a l'anterior) en lloc de sortir de l'app.
+const H = window.history, upper = () => $('[data-up]', sheet); let leaving = false;
+const mark = () => { if (!H.state?.sheet) H.pushState({ sheet: 1 }, ''); };
+if (H.state?.sheet) H.replaceState(null, '');
+sheet.addEventListener('close', () => setTimeout(() => { if (!sheet.open && H.state?.sheet && !leaving) { leaving = true; H.back(); } }, 50));
+sheet.addEventListener('cancel', e => { const b = upper(); if (b && e.target === sheet) { e.preventDefault(); b.click(); } });
+addEventListener('popstate', () => { if (leaving) { leaving = false; if (sheet.open) mark(); return; } if (!sheet.open) return; const b = upper(); if (b) { mark(); b.click(); } else close(); });
 export const on = { render: null, update: null };
 export function changed(msg) { save(); close(); on.render(); if (msg) toast(msg); }
 

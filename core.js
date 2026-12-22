@@ -4,6 +4,8 @@ export const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
 export const addDays = (s, n) => { const d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const days = (a, b) => (Date.parse(b) - Date.parse(a)) / 864e5;
 
+/** Imports en euros escrits a mà: «1.000» són mil, no un. */
+export const parseEur = s => typeof s === 'string' && /^\s*-?\d{1,3}(\.\d{3})+\s*€?\s*$/.test(s) ? Number(s.replace(/[^\d-]/g, '')) : parseNum(s);
 /** Accepta "1.234,56", "1,234.56", "13.111" i "13,111". Una sola coma és decimal, tret que commaThousands. */
 export function parseNum(s, commaThousands = false) {
   if (typeof s === 'number') return s;

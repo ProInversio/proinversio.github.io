@@ -33,7 +33,11 @@ export function adopt({ rec, st }) {
   db.goals = pick('g').map(k => rec[k]); db.accounts = pick('a').map(k => rec[k]); db.costs = pick('c').map(k => rec[k]).filter(c => P.has(c.p));
   db.stamps = st; seen = Object.fromEntries(Object.entries(records(db)).map(([k, v]) => [k, JSON.stringify(v)])); store();
 }
-export const hooks = { saved: null };
+export const hooks = { saved: null, other: null };
+// Si l'app és oberta en dues pestanyes, cadascuna recull el que desa l'altra en lloc de trepitjar-ho.
+globalThis.window?.addEventListener('storage', e => { if (e.key !== K || !e.newValue) return; db = { ...blank(), ...read(K, {}) }; seen = Object.fromEntries(Object.entries(records(db)).map(([k, v]) => [k, JSON.stringify(v)])); hooks.other?.(); });
+/** Hi ha moviments, aportacions periòdiques o pesos que fan servir aquest fons? */
+export const inUse = id => db.txs.some(t => t.f === id || t.to?.f === id) || db.rules.some(r => r.f === id) || db.ports.some(p => p.targets?.[id] > 0);
 export function save() { stamp(); store(); hooks.saved?.(); }
 function store() { if (globalThis.localStorage) localStorage.setItem(K, JSON.stringify(db)); mirror('db', db); }
 const saveCache = () => { mirror('cache', cache); try { localStorage.setItem(Q, JSON.stringify(cache)); } catch { /* la memòria cau és prescindible */ } };

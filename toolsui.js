@@ -1,11 +1,11 @@
 // Pestanya Eines: cada eina s'obre en una finestra i calcula amb els moviments de la cartera triada.
-import { replay, at, addDays, parseNum, parseImport, sortTx, due, EPS } from './core.js';
+import { replay, at, addDays, parseNum, parseEur, parseImport, sortTx, due, EPS } from './core.js';
 import { db, cache, uid, save, loadCpi, loadInfo, terOf } from './store.js';
 import { fund, prices, fxAt, summary, history, backdate, costsOf, guessed, atMarket, since } from './calc.js';
 import * as T from './tools.js';
 import { lineChart } from './chart.js';
 import { esc, money, eur0, num, pct, date, dir } from './format.js';
-import { $, $$, sheet, view, today, colorOf, col, eur, sgn, RANGES, TYPE, mine, cut, pensions, toast, seg, legend, say, show, changed, term, WORDS } from './ui.js';
+import { $, $$, sheet, view, today, colorOf, col, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, seg, legend, say, show, changed, term, WORDS } from './ui.js';
 
 const share = (v, d = 1) => `${num(v * 100, d, d)} %`, axis = v => db.ui.hide ? '••' : eur0(v);
 const v2 = n => n == null || n === '' ? '' : String(+(+n).toFixed(4)).replace('.', ',');
@@ -14,7 +14,7 @@ const EST = '<p class="note"><b>Estimació:</b> com si haguessis tingut l\'últi
 const NEED = '<p class="note">Per calcular-ho calen les dates reals de les teves compres. Importa-les des de Moviments.</p>';
 const kv = rows => `<ul class="list">${rows.filter(Boolean).map(([k, v, s, c]) => `<li class="item"><span class="n">${k}</span><span class="r v ${c || ''}">${v}</span>${s ? `<span class="s wide">${s}</span>` : ''}</li>`).join('')}</ul>`;
 const field = (name, label, val, extra = '') => `<label>${label}<input name="${name}" inputmode="decimal" autocomplete="off" value="${v2(val)}" ${extra}></label>`;
-const read = (F, k, d = 0) => { const v = parseNum(F[k].value); return isNaN(v) ? d : v; };
+const read = (F, k, d = 0) => { const v = parseEur(F[k].value); return isNaN(v) ? d : v; };
 /** Formulari que recalcula mentre s'escriu. */
 function live(form, out) { const F = $(form).elements, go = () => out(F); $(form).oninput = go; $(form).onsubmit = e => e.preventDefault(); go(); }
 const goalValue = g => g.p === 'all' ? summary(db.txs, today()).value + cash() : summary(db.txs.filter(t => t.p === g.p), today()).value;
@@ -100,11 +100,11 @@ async function fees() {
 function withdraw() {
   const P = pensions(), S = summary(db.txs.filter(t => !P.has(t.p)), today()), ids = Object.keys(S.funds).filter(f => S.funds[f].n > EPS), y = today().slice(0, 4), done = yearSales(y).reduce((a, s) => a + s.gain, 0);
   if (!ids.length) return show('Simula una retirada', '<p class="note">No tens cap fons fora dels plans de pensions.</p>');
-  show('Simula una retirada', `<form id="tf"><label>Fons<select name="f">${ids.map(f => `<option value="${esc(f)}">${esc(fund(f).name)}</option>`).join('')}</select></label>${field('e', 'Import que vols retirar (€)', Math.min(1000, Math.floor(S.funds[ids[0]].value)))}</form><div id="to"></div>
+  show('Simula una retirada', `<form id="tf"><label>Fons<select name="f">${ids.map(f => `<option value="${esc(f)}">${esc(fund(f).name)}</option>`).join('')}</select></label>${field('e', 'Import que vols retirar (€)', db.ui.hide ? 1000 : Math.min(1000, Math.floor(S.funds[ids[0]].value)))}</form><div id="to"></div>
     <p class="note">Trams del ${T.TAX_YEAR} per a la base de l'estalvi, amb el mètode ${term('fifo')} i comptant les vendes que ja has fet aquest any. No hi entren altres guanys teus, ni les normes pròpies de Navarra i el País Basc. És una ajuda, no un càlcul oficial. Traspassar a un altre fons no tributa.</p>`);
   live('#tf', F => { const f = F.f.value, e = read(F, 'e'), max = S.funds[f].value, o = $('#to'); if (!(e > 0)) { o.innerHTML = ''; return; }
     const px = S.funds[f].px, fx = fxAt(fund(f).ccy, today()), all = e >= max - .01, s = T.simulateSale(db.txs.filter(t => !P.has(t.p)), f, all ? S.funds[f].n : e / px / fx, px, fx, today()), tax = T.taxOn(s.gain, done);
-    o.innerHTML = `${e > max + .01 ? `<div class="warn" style="margin:12px 0 0">D'aquest fons en tens ${eur(max)}. Es calcula retirar-ho tot.</div>` : ''}${kv([['Retires', eur(s.got), `${num(s.n)} participacions`], [term('plus'), sgn(s.gain), `Et van costar ${eur(s.cost)}`, dir(s.gain)], ['Impost aproximat', eur(tax), s.gain < 0 ? 'Una pèrdua es pot compensar amb altres guanys' : ''], ['Et quedaria', eur(s.got - tax)]])}`; });
+    o.innerHTML = `${e > max + .01 ? `<div class="warn" style="margin:12px 0 0">D'aquest fons en tens ${eur(max)}. Es calcula retirar-ho tot.</div>` : ''}${kv([['Retires', eur(s.got), `${qty(s.n)} participacions`], [term('plus'), sgn(s.gain), `Et van costar ${eur(s.cost)}`, dir(s.gain)], ['Impost aproximat', eur(tax), s.gain < 0 ? 'Una pèrdua es pot compensar amb altres guanys' : ''], ['Et quedaria', eur(s.got - tax)]])}`; });
 }
 function limit() {
   const y = today().slice(0, 4), put = pensionPut(y), left = Math.max(0, T.PENSION_MAX - put), P = pensions(), hasOpen = db.txs.some(t => P.has(t.p) && lateOpen(t, y));
@@ -143,9 +143,9 @@ function excel(F) {
 const RATES = [['Dolent', 2, 'var(--f2)'], ['Normal', 5, 'var(--s1)'], ['Bo', 8, 'var(--f3)']];
 function future() {
   const { S } = data(), r0 = db.ui.rates || RATES.map(r => r[1]);
-  show('Projecció', `<form id="tf"><div class="two">${field('v', 'Ara tens (€)', S.value.toFixed(0))}${field('m', 'Aportació mensual (€)', planned(db.ui.port) || 0)}</div><div class="three">${RATES.map(([n], i) => field('r' + i, `${n} (% anual)`, r0[i])).join('')}</div></form><div id="to"></div><div class="chart" id="tc"></div>
+  show('Projecció', `<form id="tf"><div class="two">${field('v', 'Ara tens (€)', db.ui.hide ? '' : S.value.toFixed(0), db.ui.hide ? 'placeholder="Amagat"' : '')}${field('m', 'Aportació mensual (€)', planned(db.ui.port) || 0)}</div><div class="three">${RATES.map(([n], i) => field('r' + i, `${n} (% anual)`, r0[i])).join('')}</div></form><div id="to"></div><div class="chart" id="tc"></div>
     <p class="note">Els percentatges són supòsits que pots canviar, no una previsió: ningú sap què farà el mercat. No descompta impostos ni inflació.</p>`);
-  live('#tf', F => { const v = read(F, 'v'), m = read(F, 'm'), rs = RATES.map((_, i) => Math.max(-50, Math.min(50, read(F, 'r' + i)))); db.ui.rates = rs; const y0 = today();
+  live('#tf', F => { const v = read(F, 'v', S.value), m = read(F, 'm'), rs = RATES.map((_, i) => Math.max(-50, Math.min(50, read(F, 'r' + i)))); db.ui.rates = rs; const y0 = today();
     $('#to').innerHTML = `<div class="scroll"><table class="heat plain"><thead><tr><th></th>${RATES.map(r => `<th>${r[0]}</th>`).join('')}</tr></thead><tbody>${[5, 10, 20].map(y => `<tr><th>${y} anys</th>${rs.map(r => `<td>${db.ui.hide ? '••' : eur0(T.project(v, m, r / 100, y * 12)) + ' €'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${legend(RATES.map(r => [r[0], r[2]]))}`;
     lineChart($('#tc'), { pts: Array.from({ length: 81 }, (_, i) => ({ d: addDays(y0, Math.round(i * 91.31)), ...Object.fromEntries(rs.map((r, k) => ['r' + k, T.project(v, m, r / 100, i * 3)])) })), axis, label: 'Projecció a 20 anys', lines: RATES.map((r, k) => ({ key: 'r' + k, color: r[2] })), tip: p => RATES.map((r, k) => `<span class="tl"><i style="background:${r[2]}"></i>${eur(p['r' + k])}</span>`).join('') + date(p.d, { month: 'long', year: 'numeric' }) }); });
   $('#tf').onchange = save;
@@ -193,7 +193,7 @@ export function accountForm(id) {
   const a = db.accounts.find(x => x.id === id) || { name: '', kind: KINDS[0], bal: [] };
   show(a.id ? a.name : 'Compte nou', `<form id="af"><label>Nom<input name="name" value="${esc(a.name)}" required></label><label>Tipus<select name="kind">${KINDS.map(k => `<option ${k === a.kind ? 'selected' : ''}>${k}</option>`).join('')}</select></label><div class="two">${field('v', 'Saldo (€)', a.bal.at(-1)?.[1], 'required')}<label>Data<input type="date" name="d" value="${today()}" max="${today()}" required></label></div>
     <p class="err" role="alert" hidden></p><div class="acts">${a.id ? '<button type="button" class="btn d" id="ad">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>${a.bal.length ? `<h2 class="sp">Saldos anteriors</h2>${kv([...a.bal].reverse().slice(0, 24).map(([d, v]) => [date(d), eur(v)]))}` : ''}`, 'wealth');
-  $('#af').onsubmit = e => { e.preventDefault(); const F = e.target.elements, v = parseNum(F.v.value); if (isNaN(v)) return say('El saldo no és un número vàlid.');
+  $('#af').onsubmit = e => { e.preventDefault(); const F = e.target.elements, v = parseEur(F.v.value); if (isNaN(v)) return say('El saldo no és un número vàlid.');
     const o = { id: a.id || uid(), name: F.name.value.trim(), kind: F.kind.value, bal: [...a.bal.filter(b => b[0] !== F.d.value), [F.d.value, v]].sort((x, z) => x[0] < z[0] ? -1 : 1) }; db.accounts = a.id ? db.accounts.map(x => x.id === o.id ? o : x) : [...db.accounts, o]; save(); toast('Desat'); wealth(); };
   if (a.id) $('#ad').onclick = e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = 'Segur? Esborra'; return; } db.accounts = db.accounts.filter(x => x.id !== a.id); save(); wealth(); };
 }

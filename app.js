@@ -1,12 +1,12 @@
-import { replay, xirr, at, addDays, parseNum, parseImport, sortTx, versus, rebalance, due, guessRegion, REGIONS, EPS } from './core.js';
-import { db, cache, save, uid, backup, restore, combine, refresh, search, INDEXES, indexKey, indexName, terOf } from './store.js';
+import { replay, xirr, at, addDays, parseNum, parseEur, parseImport, sortTx, versus, rebalance, due, guessRegion, REGIONS, EPS } from './core.js';
+import { db, cache, save, uid, backup, restore, combine, refresh, search, INDEXES, indexKey, indexName, terOf, inUse, hooks } from './store.js';
 import { fund, reset, prices, fxAt, quote, summary, history, backdate, guessed, atMarket, since } from './calc.js';
 import { pushState, enablePush, disablePush, testPush } from './push.js';
 import { sync, join, newCode, validCode } from './sync.js';
 import { lineChart } from './chart.js';
 import { esc, money, eur0, num, signed, pct, date, dir } from './format.js';
 import { VERSION } from './config.js';
-import { $, $$, sheet, view, today, col, colorOf, eur, sgn, RANGES, TYPE, mine, cut, pensions, toast, stamp, seg, show, close, on, changed, term, say } from './ui.js';
+import { $, $$, sheet, view, today, col, colorOf, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, stamp, seg, show, close, on, changed, term, say } from './ui.js';
 import { toolList, openTool, goalForm, accountForm } from './toolsui.js';
 import { newAlerts } from './notify.js';
 import { guard, lockPanel } from './lock.js';
@@ -17,7 +17,13 @@ const watched = () => Object.keys(db.funds).filter(f => db.funds[f].watch);
 
 /* ---------- Pantalla principal ---------- */
 
+/** Torna a pintar la pantalla sense treure el cursor del camp on s'està escrivint. */
 function render() {
+  const a = document.activeElement, id = main.contains(a) && a.id, sel = id && a.type !== 'select-one' ? [a.selectionStart, a.selectionEnd] : null, val = a?.value;
+  draw(); const n = id && document.getElementById(id); if (!n || n === a) return;
+  n.focus({ preventScroll: true }); if (sel && n.setSelectionRange) { n.value = val; try { n.setSelectionRange(...sel); } catch { /* el camp no ho admet */ } }
+}
+function draw() {
   reset();
   if (!['all', 'watch'].includes(db.ui.port) && !db.ports.some(p => p.id === db.ui.port)) db.ui.port = 'all';
   if (db.ports.length === 1 && db.ui.port === 'all') db.ui.port = db.ports[0].id;
@@ -40,7 +46,7 @@ function render() {
       <div class="acts"><button class="btn p" data-addtx>Afegeix moviment</button><button class="btn" data-import>Importa d'Investing</button></div></div>`; return; }
   main.innerHTML = `
   ${view.notes.length ? `<div class="warn row"><span>${view.notes.map(esc).join('<br>')}</span><button class="btn" data-seen>Entesos</button></div>` : ''}
-  ${bad.length ? `<div class="warn">No s'ha pogut actualitzar ${bad.map(f => esc(f.startsWith('FX:') ? 'el canvi ' + f.slice(3) : fund(f).name)).join(', ')}. Es mostra l'últim valor conegut.</div>` : ''}
+  ${bad.length > 1 && bad.length >= open.length ? `<div class="warn">${navigator.onLine ? 'El servei de preus no respon ara mateix' : 'No tens connexió'}. Es mostren els últims valors coneguts.</div>` : bad.length ? `<div class="warn">No s'ha pogut actualitzar ${bad.map(f => esc(f.startsWith('FX:') ? 'el canvi ' + f.slice(3) : fund(f).name)).join(', ')}. Es mostra l'últim valor conegut.</div>` : ''}
   ${S.short ? '<div class="warn">Hi ha una venda o un traspàs amb més participacions de les que tenies. Revisa els moviments.</div>' : ''}
   <section class="hero"><div><div class="k">Valor actual</div><div class="big">${eur(S.value)}</div></div>
     <div class="stats">
@@ -98,9 +104,10 @@ function fundList(S, open) {
 function txRow(t, single) {
   const f = fund(t.f), px = t.t === 'sell' || t.t === 'buy' ? quote(t.f, today()) : null, paid = t.n * t.px * (t.fx || 1), g = t.t === 'buy' ? t.n * px - paid - (t.fee || 0) : null;
   return `<li><button class="item" data-tx="${esc(t.id)}"><span class="n">${single ? '' : esc(f.name) + (t.to ? ' → ' + esc(fund(t.to.f).name) : '')}${single ? TYPE[t.t] : ''}</span><span class="r v">${eur(paid)}</span>
-    <span class="s">${single ? '' : TYPE[t.t] + ' · '}${t.open ? 'Posició inicial' + (guessed(t) ? '' : ' del ' + date(t.d)) : date(t.d)} · ${num(t.n)} × ${num(t.px, 4, 2)} ${esc(f.ccy)}</span>
+    <span class="s">${single ? '' : TYPE[t.t] + ' · '}${t.open ? 'Posició inicial' + (guessed(t) ? '' : ' del ' + date(t.d)) : date(t.d)} · ${qty(t.n)} × ${num(t.px, 4, 2)} ${esc(f.ccy)}</span>
     <span class="r s ${g == null ? '' : dir(g)}">${g == null ? '' : `${sgn(g)} · ${pct(g / paid)}`}</span>${t.note || t.tags?.length ? `<span class="s wide">${esc(t.note)} ${(t.tags || []).map(x => `<b class="tag">#${esc(x)}</b>`).join(' ')}</span>` : ''}</button></li>`;
 }
+const plainNum = v => v ? String(+(+v).toFixed(4)).replace('.', ',') : '';
 const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function found(txs) {
   const q = plain(view.q).split(/\s+/).filter(Boolean);
@@ -120,7 +127,7 @@ function costForm(id) {
   const c = db.costs.find(x => x.id === id) || { p: realPort(), name: 'Comissió de gestió', d: today(), eur: null };
   show(c.id ? 'Edita la comissió' : 'Comissió del compte', `<form id="cf"><label>Cartera<select name="p">${db.ports.map(p => `<option value="${esc(p.id)}" ${p.id === c.p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label><label>Concepte<input name="name" value="${esc(c.name)}" required></label>
     <div class="two"><label>Import, amb IVA (€)<input name="eur" inputmode="decimal" autocomplete="off" value="${c.eur == null ? '' : num(c.eur, 2)}" required></label><label>Data<input type="date" name="d" value="${c.d}" max="${today()}" required></label></div><p class="err" role="alert" hidden></p><div class="acts">${c.id ? '<button type="button" class="btn d" id="cd">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>`);
-  $('#cf').onsubmit = e => { e.preventDefault(); const F = e.target.elements, v = parseNum(F.eur.value); if (!(v > 0)) return say('L\'import ha de ser més gran que zero.');
+  $('#cf').onsubmit = e => { e.preventDefault(); const F = e.target.elements, v = parseEur(F.eur.value); if (!(v > 0)) return say('L\'import ha de ser més gran que zero.');
     const o = { id: c.id || uid(), p: F.p.value, name: F.name.value.trim(), d: F.d.value, eur: v }; db.costs = c.id ? db.costs.map(x => x.id === o.id ? o : x) : [...db.costs, o]; changed('Desat'); };
   if (c.id) $('#cd').onclick = () => { db.costs = db.costs.filter(x => x.id !== c.id); changed('Comissió esborrada'); };
 }
@@ -167,7 +174,7 @@ function taxes() {
 
 /* ---------- Finestres ---------- */
 sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closest('[data-close]')) close(); });
-on.render = render;
+on.render = render; hooks.other = () => { if (!sheet.open) render(); };
 
 // Des de Seguiment es mostra el que se'n tingui a totes les carteres.
 const scope = () => db.ui.port === 'watch' ? db.txs : mine();
@@ -176,11 +183,11 @@ function fundSheet(id) {
   let r = '1A'; reset();
   show(f.name, `${txs.length ? '' : `<div style="font-size:28px;font-weight:650">${prices(id).length ? `${num(prices(id).at(-1)[1], 4, 2)} ${esc(f.ccy)}` : '–'}</div>`}<div class="stats" style="margin:0 0 6px" ${txs.length ? '' : 'hidden'}>
     <div><div class="k">Valor</div><div class="v">${eur(x.value)}</div></div><div><div class="k">Guany</div><div class="v ${dir(x.gain)}">${sgn(x.gain)} · ${pct(x.cost ? x.gain / x.cost : null)}</div></div>
-    <div><div class="k">Participacions</div><div class="v">${num(x.n)}</div></div><div><div class="k">Preu mitjà</div><div class="v">${x.n > EPS ? money(x.cost / x.n) : '–'}</div></div></div>
+    <div><div class="k">Participacions</div><div class="v">${qty(x.n)}</div></div><div><div class="k">Preu mitjà</div><div class="v">${x.n > EPS ? eur(x.cost / x.n) : '–'}</div></div></div>
     <p class="note">${stamp(id, prices(id).at(-1)?.[0])}</p>
     <div class="chart" id="fchart"></div><div id="frange" style="margin:10px 0 14px"></div>
     ${txs.length ? `<h2>Moviments</h2><ul class="list">${sortTx(txs).reverse().map(t => txRow(t, true)).join('')}</ul>` : ''}
-    <details ${f.above || f.below ? 'open' : ''}><summary>Alerta de preu</summary><form id="al"><div class="two"><label>Si puja fins a (${esc(f.ccy)})<input name="a" inputmode="decimal" autocomplete="off" value="${f.above ? num(f.above, 4) : ''}"></label><label>Si baixa fins a (${esc(f.ccy)})<input name="b" inputmode="decimal" autocomplete="off" value="${f.below ? num(f.below, 4) : ''}"></label></div>
+    <details ${f.above || f.below ? 'open' : ''}><summary>Alerta de preu</summary><form id="al"><div class="two"><label>Si puja fins a (${esc(f.ccy)})<input name="a" inputmode="decimal" autocomplete="off" value="${plainNum(f.above)}"></label><label>Si baixa fins a (${esc(f.ccy)})<input name="b" inputmode="decimal" autocomplete="off" value="${plainNum(f.below)}"></label></div>
       <p class="note">Es comprova amb cada avís i en obrir l'app. Per rebre-la al mòbil has de tenir els avisos activats a Configuració.</p><div class="acts"><button class="btn">Desa l'alerta</button></div></form></details>
     <div class="acts"><button class="btn" id="wt">${f.watch ? 'Deixa de seguir' : 'Segueix'}</button><button class="btn p" data-addfor="${esc(id)}">Afegeix moviment</button><button class="btn" data-editfund="${esc(id)}">Edita el fons</button></div>`);
   const draw = () => {
@@ -188,12 +195,12 @@ function fundSheet(id) {
     const pts = cut(prices(id).map(([d, v]) => ({ d, v })), r);
     const rates = x.n > EPS ? x.cost / x.n / fxAt(f.ccy, today()) : 0;
     const ds = pts.map(p => p.d), marks = txs.filter(t => t.d >= (ds[0] || '9')).map(t => at(ds.map(d => [d]), t.d)?.[0]).filter(Boolean);
-    lineChart($('#fchart'), { pts, lines: [{ key: 'v', color: colorOf(id), area: true }], marks, ref: rates ? { v: rates, label: `Preu mitjà ${num(rates, 3)}` } : null,
+    lineChart($('#fchart'), { pts, lines: [{ key: 'v', color: colorOf(id), area: true }], marks, ref: rates && !db.ui.hide ? { v: rates, label: `Preu mitjà ${num(rates, 3)}` } : null,
       axis: v => num(v, 2), label: `Valor liquidatiu de ${f.name}`, tip: p => `<b>${num(p.v, 4)} ${esc(f.ccy)}</b><br>${date(p.d)}` });
     $$('[data-fr]').forEach(b => b.onclick = () => { r = b.dataset.fr; draw(); });
   };
   $('#al').onsubmit = e => { e.preventDefault(); for (const [k, n] of [['above', 'a'], ['below', 'b']]) { const v = parseNum(e.target.elements[n].value); if (v > 0) f[k] = v; else delete f[k]; } save(); toast(f.above || f.below ? 'Alerta desada' : 'Sense alerta'); };
-  $('#wt').onclick = () => { f.watch = !f.watch; if (!f.watch && !db.txs.some(t => t.f === id || t.to?.f === id)) { delete db.funds[id]; delete cache[id]; } changed(f.watch ? 'Afegit a seguiment' : 'Ja no el segueixes'); update(true); };
+  $('#wt').onclick = () => { f.watch = !f.watch; if (!f.watch && !inUse(id)) { delete db.funds[id]; delete cache[id]; } changed(f.watch ? 'Afegit a seguiment' : 'Ja no el segueixes'); update(true); };
   draw();
 }
 function watchNew() { fundForm(null, id => { db.funds[id].watch = true; changed('Afegit a seguiment'); }, 'Segueix un fons'); }
@@ -220,7 +227,7 @@ function txSheet(tx, preFund) {
     <label>Nota<input name="note" maxlength="300" value="${esc(t.note)}" placeholder="Per què ho has fet?"></label><label>Etiquetes, separades per comes<input name="tags" maxlength="120" autocapitalize="none" value="${esc((t.tags || []).join(', '))}"></label>
     <p class="err" role="alert" hidden></p>
     <div class="acts">${isNew ? '' : '<button type="button" class="btn d" id="del">Esborra</button>'}<button class="btn p">Desa</button></div></form>`);
-  const F = $('#tf').elements; let type = t.t, touchedPx = !isNew, touchedFx = !isNew;
+  const F = $('#tf').elements; let type = t.t, touchedPx = !isNew, touchedFx = !isNew, by = 'n';
   const sync = () => {
     $$('[data-tt]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tt === type));
     const f = fund(F.f.value); $$('.cc').forEach(e => e.textContent = f.ccy); $('#fxl').hidden = f.ccy === 'EUR';
@@ -233,14 +240,14 @@ function txSheet(tx, preFund) {
     $('#hint').textContent = q ? `Valor liquidatiu del ${date(q[0])}: ${num(q[1], 4)} ${f.ccy}` : '';
     if (type === 'transfer' && isNew && !F.tpx.dataset.t) { const z = near(F.tf.value, F.d.value); F.tpx.value = z ? v(z[1]) : ''; }
   };
-  const total = who => { const n = parseNum(F.n.value), px = parseNum(F.px.value), s = parseNum(F.tot.value);
-    if (who === 'tot') { if (px > 0 && s > 0) F.n.value = v((s / px).toFixed(4)); } else if (n > 0 && px > 0) F.tot.value = v((n * px).toFixed(2)); };
+  const total = who => { const n = parseNum(F.n.value), px = parseNum(F.px.value), s = parseEur(F.tot.value);
+    if (who !== 'px') by = who; if (by === 'tot') { if (px > 0 && s > 0) F.n.value = v((s / px).toFixed(4)); } else if (n > 0 && px > 0) F.tot.value = v((n * px).toFixed(2)); };
   $$('[data-tt]').forEach(b => b.onclick = () => { type = b.dataset.tt; sync(); });
   F.n.oninput = () => total('n'); F.px.oninput = () => { touchedPx = true; total('px'); }; F.tot.oninput = () => total('tot'); F.fx.oninput = () => touchedFx = true; F.tpx.oninput = () => F.tpx.dataset.t = 1;
   F.f.onchange = () => F.f.value === '+' ? fundForm(null, id => txSheet(null, id)) : sync(); F.d.onchange = sync; F.tf.onchange = sync;
   $('#tf').onsubmit = e => {
     e.preventDefault(); const err = m => { const x = $('.err', sheet); x.hidden = false; x.textContent = m; };
-    const n = parseNum(F.n.value), px = parseNum(F.px.value), fee = F.fee.value ? parseNum(F.fee.value) : 0, ccy = fund(F.f.value).ccy, fx = ccy === 'EUR' ? 1 : parseNum(F.fx.value);
+    const n = parseNum(F.n.value), px = parseNum(F.px.value), fee = F.fee.value ? parseEur(F.fee.value) : 0, ccy = fund(F.f.value).ccy, fx = ccy === 'EUR' ? 1 : parseNum(F.fx.value);
     if (!(n > 0) || !(px > 0)) return err('Les participacions i el preu han de ser més grans que zero.');
     if (!(fee >= 0)) return err('La comissió no és un número vàlid.');
     if (!(fx > 0)) return err('Falta el canvi a euros.');
@@ -268,7 +275,7 @@ function fundForm(id, done, title) {
     <label>Divisa<input name="ccy" value="${esc(f.ccy)}" pattern="[A-Za-z]{3}" required></label>
     ${id ? `<label>Comissió anual (%)<input name="ter" inputmode="decimal" autocomplete="off" value="${f.ter == null ? '' : num(f.ter, 3)}" placeholder="${cache['info:' + id]?.ter == null ? 'La trobaràs a la fitxa del fons' : num(cache['info:' + id].ter, 3)}"></label>` : ''}
     ${id ? `<div class="two"><label>Valor posat a mà<input name="mv" inputmode="decimal"></label><label>Data del valor<input type="date" name="md" value="${today()}" max="${today()}"></label></div><p class="note">Fes-ho servir si el valor d'aquest fons no s'actualitza sol.</p>` : ''}
-    <p class="err" role="alert" hidden></p><div class="acts">${id && !db.txs.some(t => t.f === id || t.to?.f === id) ? '<button type="button" class="btn d" id="df">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>`);
+    <p class="err" role="alert" hidden></p><div class="acts">${id && !inUse(id) ? '<button type="button" class="btn d" id="df">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>`);
   const add = o => { const same = Object.entries(db.funds).find(([, g]) => (o.isin && g.isin === o.isin) || (o.symbol && g.symbol === o.symbol)); if (same) return same[0]; const k = uid(); db.funds[k] = o; save(); return k; };
   if (!id) $('#sf').onsubmit = async e => {
     e.preventDefault(); const ul = $('#res'); ul.innerHTML = '<li class="note">Buscant…</li>';
@@ -297,7 +304,7 @@ function portForm(id) {
     <label style="color:var(--ink);font-size:16px"><input type="checkbox" name="pen" ${p?.pension ? 'checked' : ''}>És un pla de pensions</label>
     <div class="acts">${p ? '<button type="button" class="btn d" id="dp">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>`);
   $('#pf').onsubmit = e => { e.preventDefault(); const name = e.target.elements.n.value.trim(); if (!name) return; const pension = e.target.elements.pen.checked; if (p) Object.assign(p, { name, pension }); else { const k = uid(); db.ports.push({ id: k, name, pension }); db.ui.port = k; } changed(); };
-  if (p) $('#dp').onclick = e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = n ? `Segur? S'esborraran ${n} moviments` : 'Segur? Esborra'; return; } db.txs = db.txs.filter(t => t.p !== id); db.rules = db.rules.filter(r => r.p !== id); db.costs = db.costs.filter(c => c.p !== id); db.ports = db.ports.filter(x => x.id !== id); changed('Cartera esborrada'); };
+  if (p) $('#dp').onclick = e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = n ? `Segur? S'esborraran ${n} moviments` : 'Segur? Esborra'; return; } db.txs = db.txs.filter(t => t.p !== id); db.rules = db.rules.filter(r => r.p !== id); db.costs = db.costs.filter(c => c.p !== id); db.goals = db.goals.filter(g => g.p !== id); db.ports = db.ports.filter(x => x.id !== id); changed('Cartera esborrada'); };
 }
 
 function importSheet() {
@@ -391,7 +398,7 @@ function restoreFile() {
   const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json';
   i.onchange = async () => { try { const o = JSON.parse(await i.files[0].text());
     if (o.combina) { const n = combine(o, true);
-      show('Afegeix els moviments', `<p>S'hi afegiran <b>${n.add}</b> moviments${n.rep ? ` i se'n substituiran ${n.rep}` : ''}${n.costs ? `, i ${n.costs} comissions del compte` : ''}. La resta de les teves dades no canvia.</p>${n.old ? `<div class="warn">En aquestes carteres ja hi ha ${n.old} moviments més. Si són compres que també surten al fitxer, quedaran duplicades: revisa-ho abans.</div>` : ''}<div class="acts"><button class="btn" data-close>Cancel·la</button><button class="btn p" id="ro">Afegeix-los</button></div>`);
+      show('Afegeix els moviments', `<p>${n.add ? `S'hi afegiran <b>${n.add}</b> moviments${n.rep ? ` i se'n substituiran ${n.rep}` : ''}` : `Els ${n.rep} moviments ja hi són i es posaran al dia`}${n.costs ? `, i ${n.costs} comissions del compte` : ''}. La resta de les teves dades no canvia.</p>${n.old ? `<div class="warn">En aquestes carteres ja hi ha ${n.old} moviments més. Si són compres que també surten al fitxer, quedaran duplicades: revisa-ho abans.</div>` : ''}<div class="acts"><button class="btn" data-close>Cancel·la</button><button class="btn p" id="ro">Afegeix-los</button></div>`);
       $('#ro').onclick = () => { combine(o); close(); render(); toast('Moviments afegits'); update(true); }; return; }
     const go = () => { restore(o); close(); render(); toast('Còpia carregada'); update(true); };
     if (!db.txs.length) return go();
@@ -425,7 +432,7 @@ function ruleForm(id) {
     <label>Des de<input type="date" name="from" value="${r.from}" required></label>
     <label class="check"><input type="checkbox" name="remind" ${r.remind ? 'checked' : ''}>Recorda-m'ho aquell dia</label><p class="note">El recordatori arriba amb l'avís diari.</p>
     <p class="err" role="alert" hidden></p><div class="acts">${id !== '+' ? '<button type="button" class="btn d" id="rd">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>`);
-  $('#rf').onsubmit = e => { e.preventDefault(); const E = e.target.elements, v = parseNum(E.eur.value), err = m => { const x = $('.err', sheet); x.hidden = false; x.textContent = m; };
+  $('#rf').onsubmit = e => { e.preventDefault(); const E = e.target.elements, v = parseEur(E.eur.value), err = m => { const x = $('.err', sheet); x.hidden = false; x.textContent = m; };
     if (!(v > 0)) return err('L\'import ha de ser més gran que zero.');
     if (E.f.value === '*' && !wt(E.p.value)) return err('Aquesta cartera encara no té pesos objectiu. Defineix-los a Anàlisi o tria un fons.');
     const o = { ...r, id: r.id || uid(), p: E.p.value, f: E.f.value, eur: v, day: +E.day.value, from: E.from.value, remind: E.remind.checked };
@@ -470,8 +477,14 @@ async function joinFromLink() {
 }
 
 /* ---------- Actualització ---------- */
-async function update(force) {
-  const ids = Object.keys(db.funds); if (!ids.length || view.busy) return;
+let job = null, again = null;
+/** Si ja n'hi ha una en marxa, una actualització forçada s'espera i en fa una altra: pot haver-hi fons nous. */
+function update(force) {
+  if (job) return force ? again ??= job.then(() => { again = null; return update(true); }) : job;
+  return job = refreshAll(force).finally(() => { job = null; });
+}
+async function refreshAll(force) {
+  const ids = Object.keys(db.funds); if (!ids.length) return;
   if (!force && ids.every(f => cache[f]) && Date.now() - (cache.at || 0) < 30 * 6e4) return;
   view.busy = true; $('#refresh').classList.add('spin');
   try { view.failed = await refresh(ids); const n = autoTx(); if (n) toast(`${n === 1 ? 'S\'ha apuntat 1 compra periòdica' : `S'han apuntat ${n} compres periòdiques`}`); } finally { view.busy = false; try { const l = await newAlerts(); view.notes = [...new Set([...view.notes, ...l])]; } catch { /* sense memòria cau no hi ha alertes */ } render(); }
@@ -491,11 +504,17 @@ document.addEventListener('click', e => {
   else if (b.id === 'settings') settingsSheet(); else if (b.id === 'hide') { db.ui.hide = !db.ui.hide; save(); render(); }
   else if (b.id === 'refresh') update(true).then(() => toast(view.failed.length ? 'Alguns valors no s\'han pogut actualitzar' : 'Valors actualitzats'));
 });
-document.addEventListener('change', e => { if (e.target.id === 'extra') { view.extra = Math.max(0, parseNum(e.target.value) || 0); render(); } });
+document.addEventListener('change', e => { if (e.target.id === 'extra') { view.extra = Math.max(0, parseEur(e.target.value) || 0); render(); } });
 document.addEventListener('change', e => { const k = { qy: 'year', qt: 'type' }[e.target.id]; if (k) { view[k] = e.target.value; $('#ql').innerHTML = txRows(found(mine())); } else if (e.target.id === 'ix') { db.ui.index = e.target.value; save(); render(); update(true); } });
 document.addEventListener('input', e => { if (e.target.id === 'q') { view.q = e.target.value; $('#ql').innerHTML = txRows(found(mine())); } });
 let rw = innerWidth; addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; if (db.ports.length) render(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { update(); pull(); } });
 addEventListener('hashchange', joinFromLink);
 guard(); render(); update().then(pull); joinFromLink(); navigator.storage?.persist?.();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { type: 'module' }).catch(() => {});
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker, had = !!sw.controller; let fresh = false;
+  const swap = () => { if (fresh && !sheet.open && !document.activeElement?.matches('input,textarea')) location.reload(); };
+  sw.register('sw.js', { type: 'module', updateViaCache: 'none' }).then(r => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {});
+  // Quan s'instal·la una versió nova es torna a carregar sola, però mai amb una finestra oberta o escrivint.
+  sw.addEventListener('controllerchange', () => { fresh = had; swap(); }); sheet.addEventListener('close', () => setTimeout(swap, 400)); document.addEventListener('visibilitychange', swap);
+}

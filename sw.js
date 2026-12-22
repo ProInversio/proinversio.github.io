@@ -3,12 +3,16 @@ import { reset } from './calc.js';
 import { iso } from './core.js';
 import { compose } from './notify.js';
 
-const C = 'proinvest-5', FILES = ['./', 'index.html', 'app.css', 'app.js', 'ui.js', 'toolsui.js', 'tools.js', 'files.js', 'notify.js', 'lock.js', 'ocr.js', 'core.js', 'store.js', 'calc.js', 'push.js', 'sync.js', 'chart.js', 'format.js', 'config.js', 'manifest.webmanifest', 'fonts/instrument-sans-latin-wght-normal.woff2', 'icons/icon-192.png'];
-self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); self.skipWaiting(); });
+const C = 'proinvest-6', FILES = ['./', 'index.html', 'app.css', 'app.js', 'ui.js', 'toolsui.js', 'tools.js', 'files.js', 'notify.js', 'lock.js', 'ocr.js', 'core.js', 'store.js', 'calc.js', 'push.js', 'sync.js', 'chart.js', 'format.js', 'config.js', 'manifest.webmanifest', 'fonts/instrument-sans-latin-wght-normal.woff2', 'icons/icon-192.png'];
+// 'reload' evita que la memòria cau del navegador barregi fitxers de dues versions.
+self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('proinvest-') && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
-// Xarxa primer (així les versions noves arriben soles) i memòria cau sense connexió.
-self.addEventListener('fetch', e => { if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then(r => { if (r.ok) { const k = r.clone(); caches.open(C).then(c => c.put(e.request, k)); } return r; }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('index.html')))); });
+// Els fitxers de l'app surten de la versió instal·lada: obre a l'instant i també sense connexió. La resta, de la xarxa.
+self.addEventListener('fetch', e => { const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  e.respondWith((async () => {
+    const c = await caches.open(u.pathname.includes('/ocr/') ? 'lector-1' : C), nav = e.request.mode === 'navigate' && !u.pathname.endsWith('.apk'), hit = await c.match(nav ? 'index.html' : e.request, { ignoreSearch: true }); if (hit) return hit;
+    const r = await fetch(e.request); if (r.ok && !u.pathname.endsWith('.apk')) c.put(e.request, r.clone()); return r;
+  })()); });
 
 // Avís diari: arriba buit i el balanç es calcula aquí, amb les dades del dispositiu.
 async function notice() {

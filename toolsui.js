@@ -5,7 +5,7 @@ import { fund, prices, fxAt, summary, history, backdate, costsOf, guessed, atMar
 import * as T from './tools.js';
 import { lineChart } from './chart.js';
 import { esc, money, eur0, num, pct, date, dir } from './format.js';
-import { $, $$, sheet, view, today, colorOf, col, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, seg, legend, say, show, changed, term, WORDS } from './ui.js';
+import { $, $$, sheet, view, today, colorOf, col, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, erasing, seg, legend, say, show, changed, term, WORDS } from './ui.js';
 
 const share = (v, d = 1) => `${num(v * 100, d, d)} %`, axis = v => db.ui.hide ? '••' : eur0(v);
 const v2 = n => n == null || n === '' ? '' : String(+(+n).toFixed(4)).replace('.', ',');
@@ -167,7 +167,7 @@ export function goalForm(id) {
   $('#gf').onsubmit = e => { e.preventDefault(); const F = e.target.elements, o = { id: g.id || uid(), name: F.name.value.trim(), p: F.p.value, target: read(F, 'target'), monthly: Math.max(0, read(F, 'monthly')), rate: read(F, 'rate') };
     if (!(o.target > 0)) return say('L\'objectiu ha de ser més gran que zero.'); if (Math.abs(o.rate) > 50) return say('El creixement ha de ser entre -50 i 50.');
     db.goals = g.id ? db.goals.map(x => x.id === o.id ? o : x) : [...db.goals, o]; save(); toast('Desat'); goals(); };
-  if (g.id) $('#gd').onclick = () => { db.goals = db.goals.filter(x => x.id !== g.id); save(); goals(); };
+  if (g.id) $('#gd').onclick = () => { const undo = erasing(() => { db.goals = db.goals.filter(x => x.id !== g.id); save(); }, () => { if (sheet.open) goals(); }); goals(); toast('Objectiu esborrat', undo); };
 }
 function calendar() {
   const y = today().slice(0, 4), ok = t => t.t === 'buy' && !t.open, put = mine().filter(t => ok(t) && t.d.startsWith(y)), done = put.reduce((a, t) => a + paid(t), 0), inPort = r => db.ui.port === 'all' || r.p === db.ui.port, next = [];
@@ -195,7 +195,7 @@ export function accountForm(id) {
     <p class="err" role="alert" hidden></p><div class="acts">${a.id ? '<button type="button" class="btn d" id="ad">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>${a.bal.length ? `<h2 class="sp">Saldos anteriors</h2>${kv([...a.bal].reverse().slice(0, 24).map(([d, v]) => [date(d), eur(v)]))}` : ''}`, 'wealth');
   $('#af').onsubmit = e => { e.preventDefault(); const F = e.target.elements, v = parseEur(F.v.value); if (isNaN(v)) return say('El saldo no és un número vàlid.');
     const o = { id: a.id || uid(), name: F.name.value.trim(), kind: F.kind.value, bal: [...a.bal.filter(b => b[0] !== F.d.value), [F.d.value, v]].sort((x, z) => x[0] < z[0] ? -1 : 1) }; db.accounts = a.id ? db.accounts.map(x => x.id === o.id ? o : x) : [...db.accounts, o]; save(); toast('Desat'); wealth(); };
-  if (a.id) $('#ad').onclick = e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = 'Segur? Esborra'; return; } db.accounts = db.accounts.filter(x => x.id !== a.id); save(); wealth(); };
+  if (a.id) $('#ad').onclick = e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = 'Segur? Esborra'; return; } const undo = erasing(() => { db.accounts = db.accounts.filter(x => x.id !== a.id); save(); }, () => { if (sheet.open) wealth(); }); wealth(); toast('Compte esborrat', undo); };
 }
 function wrapped() {
   const { idx, txs, S, est } = data(), M = T.byMonth(idx), y = Object.keys(M).sort().at(-1); if (!y) return show('Resum de l\'any', '<p class="note">Encara no hi ha prou dies.</p>');

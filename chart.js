@@ -5,7 +5,7 @@ function ticks(lo, hi, n = 4) {
   const out = []; for (let v = Math.ceil(lo / s - 1e-9) * s; v <= hi + s * 1e-6; v += s) out.push(Math.abs(v) < s * 1e-6 ? 0 : v); return out;
 }
 /** lines: [{name,color,key,area,dash}], pts: [{d, …}], fmtAxis, fmtTip(pt) -> html, marks: [d] , ref:{v,label} */
-export function lineChart(el, { pts, lines, axis, tip, zero, marks = [], ref, label }) {
+export function lineChart(el, { pts, lines, axis, tip, zero, marks = [], dot = 4, ref, label }) {
   const W = Math.max(280, el.clientWidth), H = W > 600 ? 270 : 215, R = 52, B = 24, T = 14, L = 2;
   if (pts.length < 2) { el.innerHTML = '<p class="note">Encara no hi ha prou dies per dibuixar el gràfic en aquest període.</p>'; return; }
   const vals = pts.flatMap(p => lines.map(l => p[l.key])); if (zero) vals.push(0); if (ref) vals.push(ref.v);
@@ -27,7 +27,7 @@ export function lineChart(el, { pts, lines, axis, tip, zero, marks = [], ref, la
   if (ref) s += `<path d="M${L} ${Y(ref.v)}H${W - R}" stroke="var(--ink2)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${L + 4}" y="${Y(ref.v) - 6}">${esc(ref.label)}</text>`;
   for (const l of [...lines].reverse()) s += `<path d="${path(l.key)}" stroke="${l.color}" stroke-width="2"/>`;
   const by = new Map(pts.map(p => [p.d, p]));
-  for (const d of new Set(marks)) if (by.has(d)) s += `<circle cx="${X(d)}" cy="${Y(by.get(d)[lines[0].key])}" r="4" fill="${lines[0].color}" stroke="var(--card)" stroke-width="2"/>`;
+  for (const d of new Set(marks)) if (by.has(d)) s += `<circle cx="${X(d)}" cy="${Y(by.get(d)[lines[0].key])}" r="${dot}" fill="${lines[0].color}" stroke="var(--card)" stroke-width="${dot / 2}"/>`;
   s += `<g class="x" visibility="hidden"><path d="M0 ${T}V${H - B}" stroke="var(--ink2)" stroke-width="1"/>${lines.map(l => `<circle r="4.5" fill="${l.color}" stroke="var(--card)" stroke-width="2"/>`).join('')}</g>`;
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" tabindex="0" aria-label="${esc(label)}">${s}</svg><div class="tip" hidden></div>`;
   const svg = el.firstChild, g = svg.querySelector('.x'), box = el.lastChild; let cur = pts.length - 1;

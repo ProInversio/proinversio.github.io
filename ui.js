@@ -1,6 +1,6 @@
 // Peces compartides per totes les pantalles.
 import { iso, addDays } from './core.js';
-import { db, cache, save } from './store.js';
+import { db, cache, save, keep } from './store.js';
 import { fund, prices } from './calc.js';
 import { esc, money, signed, date, num } from './format.js';
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -18,7 +18,12 @@ export const TYPE = { buy: 'Compra', sell: 'Venda', transfer: 'Traspàs' };
 export const mine = () => db.txs.filter(t => db.ui.port === 'all' || db.ui.port === 'watch' || t.p === db.ui.port);
 export const cut = (pts, r) => { const from = addDays(today(), -Math.min(RANGES[r], 40000)); return pts.filter(p => p.d >= from); };
 export const pensions = () => new Set(db.ports.filter(p => p.pension).map(p => p.id));
-export function toast(m) { const t = $('#toast'); t.textContent = m; t.className = 'on'; clearTimeout(toast.t); toast.t = setTimeout(() => t.className = '', 3200); }
+const tst = $('#toast');
+/** Missatge breu. Amb undo, porta un botó per desfer i dura més. Amb una finestra oberta ha d'anar a dins per poder-se prémer. */
+export function toast(m, undo) {
+  (sheet.open ? sheet : document.body).append(tst); tst.textContent = m; tst.className = 'on'; clearTimeout(toast.t); toast.t = setTimeout(() => { tst.className = ''; }, undo ? 9000 : 3200);
+  if (undo) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Desfés'; b.onclick = () => { undo(); toast('Recuperat'); }; tst.append(b); }
+}
 export function stamp(f, d) {
   const at = cache[f]?.at, c = at && new Date(at).toLocaleString('ca-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), market = cache[f]?.p?.at(-1)?.[0] === d;
   return d ? `Valor del ${date(d)}${market ? '' : ' (manual)'}${c ? ` · consultat ${c}` : ''}` : 'Sense valor';
@@ -29,18 +34,21 @@ export const say = m => { const x = $('.err', sheet); x.hidden = false; x.textCo
 
 export function show(title, html, back) {
   sheet.innerHTML = `<div class="in"><div class="row">${back ? `<button class="ico" data-up data-tool="${back}" aria-label="Enrere"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>` : ''}<h2>${esc(title)}</h2><button class="ico" data-close aria-label="Tanca"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>${html}</div>`;
-  if (!sheet.open) { sheet.showModal(); mark(); } sheet.scrollTop = 0;
+  if (!sheet.open) { sheet.showModal(); mark(); } sheet.scrollTop = 0; if (tst.className) sheet.append(tst);
 }
 export const close = () => sheet.close();
 // El botó enrere del mòbil tanca la finestra (o torna a l'anterior) en lloc de sortir de l'app.
 const H = window.history, upper = () => $('[data-up]', sheet); let leaving = false;
 const mark = () => { if (!H.state?.sheet) H.pushState({ sheet: 1 }, ''); };
 if (H.state?.sheet) H.replaceState(null, '');
+sheet.addEventListener('close', () => document.body.append(tst));
 sheet.addEventListener('close', () => setTimeout(() => { if (!sheet.open && H.state?.sheet && !leaving) { leaving = true; H.back(); } }, 50));
 sheet.addEventListener('cancel', e => { const b = upper(); if (b && e.target === sheet) { e.preventDefault(); b.click(); } });
 addEventListener('popstate', () => { if (leaving) { leaving = false; if (sheet.open) mark(); return; } if (!sheet.open) return; const b = upper(); if (b) { mark(); b.click(); } else close(); });
 export const on = { render: null, update: null };
-export function changed(msg) { save(); close(); on.render(); if (msg) toast(msg); }
+export function changed(msg, undo) { save(); close(); on.render(); if (msg) toast(msg, undo); }
+/** Fa un canvi que esborra coses i en retorna la manera de recuperar-les. */
+export function erasing(f, again) { const back = keep(); f(); return () => { back(); save(); on.render(); again?.(); }; }
 
 // ---------- Glossari ----------
 export const WORDS = {

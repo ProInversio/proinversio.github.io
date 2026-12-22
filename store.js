@@ -52,8 +52,15 @@ export function checkBackup(o) {
   if (o.costs != null && !(Array.isArray(o.costs) && o.costs.every(c => P.has(c.p) && day(c.d) && num(c.eur)))) throw Error('La còpia té alguna comissió malmesa i no s\'ha carregat.');
   return o;
 }
+/** Fotografia de les dades. En cridar-la es recupera el que s'hagi esborrat des de llavors, sense tocar els canvis posteriors. */
+export function keep() {
+  const old = JSON.parse(JSON.stringify(db));
+  return () => { for (const k of ['ports', 'txs', 'rules', 'goals', 'accounts', 'costs']) { const has = new Set(db[k].map(x => x.id)); db[k] = [...db[k], ...old[k].filter(x => !has.has(x.id))]; } db.funds = { ...old.funds, ...db.funds }; };
+}
+/** Cal recordar que es desi una còpia? Només si no hi ha sincronització i fa 30 dies de l'última. */
+export const needsBackup = now => !db.sync && db.txs.length >= 5 && now - (db.ui.saved || 0) > 30 * 864e5 && now > (db.ui.later || 0);
 const list = x => Array.isArray(x) ? x : [];
-export function restore(o) { checkBackup(o); db = { ...blank(), stamps: db.stamps, sync: db.sync, ports: o.ports, funds: o.funds, txs: o.txs, rules: list(o.rules), goals: list(o.goals), accounts: list(o.accounts), costs: list(o.costs), ui: { ...db.ui, port: o.ports.length === 1 ? o.ports[0].id : 'all' } }; save(); }
+export function restore(o) { checkBackup(o); db = { ...blank(), stamps: db.stamps, sync: db.sync, ports: o.ports, funds: o.funds, txs: o.txs, rules: list(o.rules), goals: list(o.goals), accounts: list(o.accounts), costs: list(o.costs), ui: { ...db.ui, saved: Date.now(), port: o.ports.length === 1 ? o.ports[0].id : 'all' } }; save(); }
 
 /** Afegeix els moviments d'un fitxer sense tocar la resta; els que tenen el mateix id se substitueixen. */
 export function combine(o, dry) {

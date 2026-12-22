@@ -66,8 +66,10 @@ export function addLatest(r, p, today) {
 }
 async function plan(r, symbol) {
   const code = PLANS[symbol]; if (!code) return r;
-  const html = await get(`https://www.quefondos.com/es/planes/ficha/index.html?isin=${code}`, 'text').catch(() => '');
-  return addLatest(r, parsePlan(html), new Date().toISOString().slice(0, 10));
+  try {
+    const p = parsePlan(await get(`https://www.quefondos.com/es/planes/ficha/index.html?isin=${code}`, 'text')); if (!p) throw Error('QueFondos: sense valor');
+    return addLatest(r, p, new Date().toISOString().slice(0, 10));
+  } catch (e) { return { ...r, warning: e.message }; }
 }
 
 const text = s => s.replace(/<[^>]+>/g, '').replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&quot;/g, '"').replace(/&amp;/g, '&').trim();

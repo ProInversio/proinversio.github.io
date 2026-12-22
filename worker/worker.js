@@ -54,6 +54,22 @@ async function ft(code, from) {
   return { currency: e.Currency || s.currency, name: s.name, isin: s.isin, prices, source: 'Financial Times' };
 }
 
+// Plans de pensions: Yahoo hi va uns dies endarrerit. QueFondos en publica abans l'últim valor, que s'afegeix a l'històric.
+const PLANS = { '0P0001LIG7': 'N5396' };
+export function parsePlan(html) {
+  const m = html.match(/Valor liquidativo:\s*<\/span>\s*<span[^>]*>([\d.]+,\d+) EUR<[\s\S]{0,600}?Fecha:\s*<\/span>\s*<span[^>]*>(\d\d)\/(\d\d)\/(\d{4})</);
+  return m && [`${m[4]}-${m[3]}-${m[2]}`, +m[1].replace(/\./g, '').replace(',', '.')];
+}
+export function addLatest(r, p, today) {
+  const l = r.prices.at(-1); if (!p || !l || p[0] <= l[0] || p[0] > today || !(Math.abs(p[1] / l[1] - 1) < .2)) return r;
+  return { ...r, prices: [...r.prices, p], source: r.source + ' i QueFondos' };
+}
+async function plan(r, symbol) {
+  const code = PLANS[symbol]; if (!code) return r;
+  const html = await get(`https://www.quefondos.com/es/planes/ficha/index.html?isin=${code}`, 'text').catch(() => '');
+  return addLatest(r, parsePlan(html), new Date().toISOString().slice(0, 10));
+}
+
 const text = s => s.replace(/<[^>]+>/g, '').replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&quot;/g, '"').replace(/&amp;/g, '&').trim();
 export function parseTer(html) { const m = html.match(/Ongoing charge[^<]*<\/th>\s*<td[^>]*>([\d.]+)%/i); return m ? +m[1] : null; }
 export function parseTop(html) {
@@ -104,7 +120,7 @@ export async function handle(url) {
     if (f && !y) return [502, { error: 'No s\'ha pogut comprovar que sigui el mateix fons' }];
     // La cerca de l'FT per codi Morningstar pot tornar un altre fons: només es fa servir si coincideix amb Yahoo.
     if (f && sameFund(y, f)) return [200, f];
-    if (y) return [200, y];
+    if (y) return [200, await plan(y, symbol)];
     return [502, { error: errors.join(' · ') }];
   }
   if (url.pathname === '/info') {

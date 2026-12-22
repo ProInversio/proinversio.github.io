@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import worker, { push, daily, handle, sameFund, parseTer, parseTop } from '../worker/worker.js';
+import worker, { push, daily, handle, sameFund, parseTer, parseTop, parsePlan, addLatest } from '../worker/worker.js';
 const kv = () => { const m = new Map(); return { m, async get(k, t) { const v = m.get(k)?.v ?? null; return t === 'json' && v ? JSON.parse(v) : v; }, async put(k, v, o) { m.set(k, { v, metadata: o?.metadata }); }, async delete(k) { m.delete(k); }, async list({ prefix }) { return { list_complete: true, keys: [...m].filter(([k]) => k.startsWith(prefix)).map(([name, x]) => ({ name, metadata: x.metadata })) }; } }; };
 const E = 'https://fcm.googleapis.com/fcm/send/abc';
 test('avís: alta, enviament signat a l\'hora de Madrid, baixa quan caduca', async t => {
@@ -40,4 +40,11 @@ test('cerca de criptomonedes, en euros', async t => {
   t.mock.method(globalThis, 'fetch', async u => String(u).includes('finance/search') ? json({ quotes: [{ symbol: 'BTC-USD', quoteType: 'CRYPTOCURRENCY' }, { symbol: 'BTC-EUR', quoteType: 'CRYPTOCURRENCY' }] })
     : String(u).includes('/chart/BTC-EUR') ? json({ chart: { result: [{ meta: { currency: 'EUR', shortName: 'Bitcoin EUR' }, timestamp: [now], indicators: { quote: [{ close: [50000] }] } }] } }) : json({}));
   assert.deepEqual((await handle(new URL('https://w/search?q=bitcoin')))[1].results, [{ symbol: 'BTC-EUR', isin: '', name: 'Bitcoin', currency: 'EUR' }]);
+});
+
+test('valor més nou d\'un pla de pensions', () => {
+  const p = parsePlan('<p><span class="floatleft">Valor liquidativo: </span><span class="floatright">1.012,345600 EUR</span></p><p><span class="floatleft">Fecha: </span><span class="floatright">17/12/2026</span></p>');
+  assert.deepEqual(p, ['2026-12-17', 1012.3456]); assert.equal(parsePlan('<html>'), null);
+  const r = { prices: [['2026-12-16', 1000]], source: 'Y' }, n = (x, d = '2026-12-22') => addLatest(r, x, d).prices.length;
+  assert.equal(n(p), 2); assert.equal(n(p, '2026-12-16'), 1); assert.equal(n(['2026-12-16', 1001]), 1); assert.equal(n(['2026-12-17', 100]), 1); assert.equal(n(null), 1);
 });

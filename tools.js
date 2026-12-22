@@ -8,6 +8,13 @@ export function netRate(pc, how, held) { const r = pc / 100, m = how === 'TIN' ?
 const grown = ([d, v, e], to) => v * (1 + (e || 0)) ** (Math.max(0, Date.parse(to) - Date.parse(d)) / 864e5 / 365);
 /** Saldo d'un compte un dia: l'últim que vas posar ([data, import, creixement anual]) més els interessos des de llavors. */
 export function balanceAt(bal, d) { const b = at(bal, d); return b ? grown(b, d) : 0; }
+/** Suma (o resta) un import un dia concret i arrossega el canvi als saldos posteriors. */
+export function moveCash(bal, day, amount) {
+  const d = day < bal[0][0] ? bal[0][0] : day, r = at(bal, d)[2], cents = v => Math.round(v * 100) / 100;
+  return [...bal.filter(b => b[0] < d), [d, cents(balanceAt(bal, d) + amount), ...(r ? [r] : [])], ...bal.filter(b => b[0] > d).map(([x, v, ...e]) => [x, cents(v + amount), ...e])];
+}
+/** Passa a un compte els diners que s'han anat posant en un altre. */
+export const joinCash = (into, from) => from.reduce((bal, b, i) => moveCash(bal, b[0], b[1] - balanceAt(from.slice(0, i), b[0])), into);
 /** Valor d'un habitatge: el que vas posar, mogut amb l'índex de preus ([final de trimestre, índex]) des d'aquell trimestre. */
 export function houseAt(bal, idx, d) {
   const b = at(bal, d); if (!b) return 0; if (!idx?.length) return b[1];

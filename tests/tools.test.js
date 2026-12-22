@@ -44,3 +44,11 @@ test('préstecs i casa', () => {
   const idx = [['2026-03-31', 100], ['2026-06-30', 110], ['2026-09-30', 121]];
   near(T.houseAt([['2026-05-10', 1000]], idx, '2026-12-01'), 1100, 1e-9); assert.equal(T.houseAt([['2026-08-10', 1000]], idx, '2026-12-01'), 1000); assert.equal(T.houseAt([['2026-05-10', 1000]], null, '2026-12-01'), 1000); assert.equal(T.houseAt([['2026-05-10', 1000]], idx, '2026-01-01'), 0);
 });
+
+test('ingressar, retirar i ajuntar comptes', () => {
+  const r = .02, bal = [['2026-01-01', 1000, r], ['2026-06-01', 1500, r]];
+  const a = T.moveCash(bal, '2026-07-01', 600); assert.equal(a.length, 3); near(a[2][1], T.balanceAt(bal, '2026-07-01') + 600, .006); assert.equal(a[2][2], r);
+  assert.deepEqual(T.moveCash([['2026-01-01', 1000]], '2026-01-01', -200), [['2026-01-01', 800]]);
+  assert.equal(T.moveCash(bal, '2026-03-01', 100)[2][1], 1600); assert.equal(T.moveCash(bal, '2025-01-01', 50)[0][1], 1050);
+  assert.deepEqual(T.joinCash([['2026-01-01', 4000]], [['2026-02-01', 600], ['2026-03-01', 700]]), [['2026-01-01', 4000], ['2026-02-01', 4600], ['2026-03-01', 4700]]);
+});

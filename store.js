@@ -5,7 +5,7 @@ const K = 'proinvest:v1', Q = 'proinvest:preus:v1';
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 export const HOUSE = 'Habitatge';
 export const uid = () => crypto.randomUUID().slice(0, 8);
-export const blank = () => ({ app: 'proinvest', v: 1, ports: [], funds: {}, txs: [], rules: [], goals: [], accounts: [], loans: [], costs: [], ui: { port: 'all', hide: false } });
+export const blank = () => ({ app: 'proinvest', v: 1, ports: [], funds: {}, txs: [], rules: [], goals: [], accounts: [], loans: [], costs: [], pend: [], ui: { port: 'all', hide: false } });
 export let db = { ...blank(), ...read(K, {}) };
 export let cache = read(Q, {});
 // L'avís diari s'executa sense accés a localStorage: se li deixa una còpia a la memòria cau del navegador.
@@ -18,7 +18,7 @@ export async function loadMirror() {
   db = { ...blank(), ...await get('db') }; cache = await get('cache') || {};
 }
 // Cada registre porta l'hora de l'últim canvi, per poder fusionar dispositius.
-const records = o => { const r = {}; for (const p of o.ports) r['p:' + p.id] = p; for (const k in o.funds) r['f:' + k] = o.funds[k]; for (const t of o.txs) r['t:' + t.id] = t; for (const [c, l] of [['r:', o.rules], ['g:', o.goals], ['a:', o.accounts], ['l:', o.loans], ['c:', o.costs]]) for (const x of l || []) r[c + x.id] = x; return r; };
+const records = o => { const r = {}; for (const p of o.ports) r['p:' + p.id] = p; for (const k in o.funds) r['f:' + k] = o.funds[k]; for (const t of o.txs) r['t:' + t.id] = t; for (const [c, l] of [['r:', o.rules], ['g:', o.goals], ['a:', o.accounts], ['l:', o.loans], ['c:', o.costs], ['o:', o.pend]]) for (const x of l || []) r[c + x.id] = x; return r; };
 let seen = Object.fromEntries(Object.entries(records(db)).map(([k, v]) => [k, JSON.stringify(v)]));
 function stamp() {
   const r = records(db), st = db.stamps ??= {}, now = Date.now();
@@ -31,14 +31,14 @@ export function adopt({ rec, st }) {
   db.ports = pick('p').map(k => rec[k]); db.funds = Object.fromEntries(pick('f').map(k => [k.slice(2), rec[k]]));
   const P = new Set(db.ports.map(p => p.id)), okF = f => f in db.funds;
   db.txs = pick('t').map(k => rec[k]).filter(t => P.has(t.p) && okF(t.f) && (!t.to || okF(t.to.f))); db.rules = pick('r').map(k => rec[k]).filter(r => P.has(r.p));
-  db.goals = pick('g').map(k => rec[k]); db.accounts = pick('a').map(k => rec[k]); db.loans = pick('l').map(k => rec[k]); db.costs = pick('c').map(k => rec[k]).filter(c => P.has(c.p));
+  db.goals = pick('g').map(k => rec[k]); db.accounts = pick('a').map(k => rec[k]); db.loans = pick('l').map(k => rec[k]); db.costs = pick('c').map(k => rec[k]).filter(c => P.has(c.p)); db.pend = pick('o').map(k => rec[k]).filter(o => P.has(o.p) && okF(o.f));
   db.stamps = st; seen = Object.fromEntries(Object.entries(records(db)).map(([k, v]) => [k, JSON.stringify(v)])); store();
 }
 export const hooks = { saved: null, other: null };
 // Si l'app és oberta en dues pestanyes, cadascuna recull el que desa l'altra en lloc de trepitjar-ho.
 globalThis.window?.addEventListener('storage', e => { if (e.key !== K || !e.newValue) return; db = { ...blank(), ...read(K, {}) }; seen = Object.fromEntries(Object.entries(records(db)).map(([k, v]) => [k, JSON.stringify(v)])); hooks.other?.(); });
 /** Hi ha moviments, aportacions periòdiques o pesos que fan servir aquest fons? */
-export const inUse = id => db.txs.some(t => t.f === id || t.to?.f === id) || db.rules.some(r => r.f === id) || db.ports.some(p => p.targets?.[id] > 0);
+export const inUse = id => db.txs.some(t => t.f === id || t.to?.f === id) || db.rules.some(r => r.f === id) || db.pend.some(o => o.f === id) || db.ports.some(p => p.targets?.[id] > 0);
 export function save() { stamp(); store(); hooks.saved?.(); }
 function store() { if (globalThis.localStorage) localStorage.setItem(K, JSON.stringify(db)); mirror('db', db); }
 const saveCache = () => { mirror('cache', cache); try { localStorage.setItem(Q, JSON.stringify(cache)); } catch { /* la memòria cau és prescindible */ } };
@@ -51,27 +51,28 @@ export function checkBackup(o) {
   for (const t of o.txs) if (!P.has(t.p) || !F[t.f] || !['buy', 'sell', 'transfer'].includes(t.t) || !day(t.d) || !num(t.n) || !num(t.px)
     || (t.t === 'transfer' && !(F[t.to?.f] && num(t.to.n)))) throw Error('La còpia té algun moviment malmès i no s\'ha carregat.');
   if (o.costs != null && !(Array.isArray(o.costs) && o.costs.every(c => P.has(c.p) && day(c.d) && num(c.eur)))) throw Error('La còpia té alguna comissió malmesa i no s\'ha carregat.');
+  if (!list(o.pend).every(x => x?.id && P.has(x.p) && F[x.f] && day(x.d) && num(x.amt))) throw Error('La còpia té alguna compra en curs malmesa i no s\'ha carregat.');
   for (const x of [...list(o.accounts), ...list(o.loans)]) if (!x?.id || !Array.isArray(x.bal) || !x.bal.length || !x.bal.every(b => day(b[0]) && num(b[1]))) throw Error('La còpia té algun compte o préstec malmès i no s\'ha carregat.');
   return o;
 }
 /** Fotografia de les dades. En cridar-la es recupera el que s'hagi esborrat des de llavors, sense tocar els canvis posteriors. */
 export function keep() {
   const old = JSON.parse(JSON.stringify(db));
-  return () => { for (const k of ['ports', 'txs', 'rules', 'goals', 'accounts', 'loans', 'costs']) { const has = new Set(db[k].map(x => x.id)); db[k] = [...db[k], ...old[k].filter(x => !has.has(x.id))]; } db.funds = { ...old.funds, ...db.funds }; };
+  return () => { for (const k of ['ports', 'txs', 'rules', 'goals', 'accounts', 'loans', 'costs', 'pend']) { const has = new Set(db[k].map(x => x.id)); db[k] = [...db[k], ...(old[k] || []).filter(x => !has.has(x.id))]; } db.funds = { ...old.funds, ...db.funds }; };
 }
 /** Cal recordar que es desi una còpia? Només si no hi ha sincronització i fa 30 dies de l'última. */
 export const needsBackup = now => !db.sync && db.txs.length >= 5 && now - (db.ui.saved || 0) > 30 * 864e5 && now > (db.ui.later || 0);
 const list = x => Array.isArray(x) ? x : [];
-export function restore(o) { checkBackup(o); db = { ...blank(), stamps: db.stamps, sync: db.sync, ports: o.ports, funds: o.funds, txs: o.txs, rules: list(o.rules), goals: list(o.goals), accounts: list(o.accounts), loans: list(o.loans), costs: list(o.costs), ui: { ...db.ui, saved: Date.now(), port: o.ports.length === 1 ? o.ports[0].id : 'all' } }; save(); }
+export function restore(o) { checkBackup(o); db = { ...blank(), stamps: db.stamps, sync: db.sync, ports: o.ports, funds: o.funds, txs: o.txs, rules: list(o.rules), goals: list(o.goals), accounts: list(o.accounts), loans: list(o.loans), costs: list(o.costs), pend: list(o.pend), ui: { ...db.ui, saved: Date.now(), port: o.ports.length === 1 ? o.ports[0].id : 'all' } }; save(); }
 
 /** Afegeix els moviments d'un fitxer sense tocar la resta; els que tenen el mateix id se substitueixen. */
 export function combine(o, dry) {
   checkBackup(o); const ids = new Set(o.txs.map(t => t.id)), P = new Set(o.txs.map(t => t.p)), rep = db.txs.filter(t => ids.has(t.id)).length;
-  const n = { rep, add: o.txs.length - rep, old: db.txs.filter(t => P.has(t.p) && !ids.has(t.id)).length, costs: list(o.costs).filter(c => !db.costs.some(x => x.id === c.id)).length, own: [...list(o.accounts), ...list(o.loans)].map(x => x.name) }; if (dry) return n;
+  const n = { rep, add: o.txs.length - rep, old: db.txs.filter(t => P.has(t.p) && !ids.has(t.id)).length, costs: list(o.costs).filter(c => !db.costs.some(x => x.id === c.id)).length, own: [...list(o.accounts), ...list(o.loans)].map(x => x.name).concat(o.pend?.length ? `${o.pend.length} compres en curs` : []) }; if (dry) return n;
   for (const p of o.ports) if (!db.ports.some(x => x.id === p.id)) db.ports.push(p);
   for (const k in o.funds) db.funds[k] ??= o.funds[k];
   db.txs = [...db.txs.filter(t => !ids.has(t.id)), ...o.txs]; const cs = list(o.costs), cid = new Set(cs.map(c => c.id)); db.costs = [...db.costs.filter(c => !cid.has(c.id)), ...cs];
-  for (const k of ['accounts', 'loans']) { const l = list(o[k]), has = new Set(l.map(x => x.id)); db[k] = [...db[k].filter(x => !has.has(x.id)), ...l]; }
+  for (const k of ['accounts', 'loans', 'pend']) { const l = list(o[k]), has = new Set(l.map(x => x.id)); db[k] = [...db[k].filter(x => !has.has(x.id)), ...l]; }
   save(); return n;
 }
 

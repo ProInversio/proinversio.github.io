@@ -37,6 +37,22 @@ export function loanPlan(l, d, extra = 0) {
   while (left > 0 && pts.length < 1200) { p = nextPay(p, l.day); const x = pay(l, left); interest += x.i; left = x.left; pts.push([p, left]); }
   return left > 0 ? null : { end: p, interest, n: pts.length - 1, pts };
 }
+/**
+ * Patrimoni net dia a dia. h: històric de les inversions; parts: [{ k, name, from, at(d) }], amb els préstecs en negatiu.
+ * whole: dia que s'hi va afegir l'última peça gran (la casa, la hipoteca…). Abans, el total no es pot comparar amb el d'ara.
+ */
+export function netPoints(h, parts, to) {
+  const from = [h[0]?.d, ...parts.map(p => p.from)].filter(d => d && d <= to).sort()[0], pts = [], news = {}; if (!from) return { pts, news, whole: null };
+  const step = Math.max(1, Math.ceil((dayNum(to) - dayNum(from)) / 800)), days = new Set([to]); for (let d = from; d < to; d = addDays(d, step)) days.add(d);
+  for (const p of parts) if (p.from <= to) { days.add(p.from); (news[p.from] ??= []).push(p.name); }
+  let i = -1; for (const d of [...days].sort()) {
+    while (h[i + 1]?.d <= d) i++;
+    const o = { d, inv: h[i]?.value || 0, gain: h[i]?.gain || 0, cash: 0, home: 0, loan: 0 }; for (const p of parts) if (p.from <= d) o[p.k] += p.at(d);
+    o.v = o.inv + o.cash + o.home + o.loan; pts.push(o);
+  }
+  const big = p => { const o = pts.find(x => x.d === p.from); return o && Math.abs(p.at(p.from)) > .2 * (o.inv + o.cash + o.home); };
+  return { pts, news, whole: parts.filter(big).map(p => p.from).sort().at(-1) || from };
+}
 /** Interessos acumulats fins a un dia, sumant cada tram entre saldos. */
 export const interest = (bal, d) => bal.reduce((s, b, i) => b[0] > d ? s : s + grown(b, bal[i + 1]?.[0] < d ? bal[i + 1][0] : d) - b[1], 0);
 

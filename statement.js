@@ -68,6 +68,18 @@ export function navBefore(prices, d) {
   return p[0] >= before(d) || prices.at(-1)[0] >= d ? p : undefined;
 }
 
+/** Compres en curs que ja s'han fet: mateix fons i import semblant, des del dia hàbil anterior a l'ordre. eur(o): import de l'ordre en euros. */
+export function settled(pend, txs, eur, ccy = () => 'EUR') {
+  const free = txs.filter(t => t.t === 'buy' && !t.open), done = new Set();
+  for (const o of [...pend].sort((a, b) => a.d < b.d ? -1 : 1)) {
+    // En una altra divisa el canvi es mou entre l'ordre i la compra.
+    const v = eur(o), max = v * (ccy(o.f) === 'EUR' ? .01 : .05) + .05;
+    const i = free.findIndex(t => t.p === o.p && t.f === o.f && t.d >= before(o.d) && t.d <= addDays(o.d, 20) && Math.abs(t.n * t.px * (t.fx || 1) - v) <= max);
+    if (i >= 0) { free.splice(i, 1); done.add(o.id); }
+  }
+  return done;
+}
+
 /**
  * Decideix què s'ha d'apuntar. map: nom de l'extracte → fons; nav(f): valors del fons; fx(f, d): canvi a euros.
  * Retorna els moviments nous, els que en substitueixen un de fet amb aportació periòdica i les posicions inicials corregides.

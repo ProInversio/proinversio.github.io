@@ -56,3 +56,10 @@ test('una aportació molt més gran que el que hi havia no fa cap salt de rendim
   const g = T.growth([{ d: '2026-01-01', value: 3, flow: 3 }, { d: '2026-01-02', value: 1514, flow: 1504 }, { d: '2026-01-05', value: 1529.14, flow: 0 }]);
   assert.ok(Math.abs(g[1][1] / 100 - 1514 / 1507) < 1e-9); assert.ok(Math.abs(g[2][1] / g[1][1] - 1.01) < 1e-9);
 });
+test('el patrimoni net suma cada peça des del dia que hi és', () => {
+  const h = [{ d: '2026-01-01', value: 1000, gain: 0 }, { d: '2026-01-05', value: 1100, gain: 100 }], part = (k, from, v) => ({ k, name: k, from, at: () => v });
+  const r = T.netPoints(h, [part('home', '2026-01-03', 9000), part('loan', '2026-01-04', -5000), part('cash', '2026-01-06', 50)], '2026-01-07'), v = Object.fromEntries(r.pts.map(p => [p.d, p.v]));
+  assert.deepEqual(v, { '2026-01-01': 1000, '2026-01-02': 1000, '2026-01-03': 10000, '2026-01-04': 5000, '2026-01-05': 5100, '2026-01-06': 5150, '2026-01-07': 5150 });
+  assert.equal(r.whole, '2026-01-04'); assert.deepEqual(r.news['2026-01-03'], ['home']); // un compte petit no mou l'inici
+  assert.deepEqual(T.netPoints([], [], '2026-01-07').pts, []); assert.equal(T.netPoints([], [part('cash', '2016-01-01', 5)], '2026-01-07').pts.at(-1).v, 5); assert.ok(T.netPoints([], [part('cash', '2016-01-01', 5)], '2026-01-07').pts.length < 810);
+});

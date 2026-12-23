@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { readXlsx, parseStatement, matchFund, plan, navBefore } from '../statement.js'; import { makeXlsx } from '../files.js';
+import { readXlsx, parseStatement, matchFund, plan, navBefore, settled } from '../statement.js'; import { makeXlsx } from '../files.js';
 const funds = { us5: { name: 'Vanguard U.S. 500' }, us: { name: 'iShares US Index' }, jp: { name: 'Fidelity MSCI Japan' }, pac: { name: 'Fidelity MSCI Pacific ex-Japan' }, eu: { name: 'Fidelity MSCI Europe' }, em: { name: 'iShares Emerging Markets Index' }, dw: { name: 'iShares Developed World' }, x: { name: 'Un altre', alias: ['NOM RAR'] } };
 const rows = [['TITULAR'], [], ['Fecha Operación', 'Fecha Valor', 'Movimiento', '', 'Importe', 'Saldo'], ['02/03/2026', '02/03/2026', 'Enviada desde Revolut', '', 200, 200], ['03/03/2026', '04/03/2026', 'FIDELITY MSCI JAPAN INDEX P AC', '', -100, 100], ['20/03/2026', '20/03/2026', 'IVA COM. GESTION 1T 2026', '', -.21, 99], ['20/03/2026', '20/03/2026', 'COM. GESTION 1T 2026', '', -1, 98], ['06/04/2026', '06/04/2026', 'EFECTIVO-EUR @ 0', '', -2, 96], ['07/04/2026', '08/04/2026', 'FIDELITY MSCI JAPAN INDEX P AC', '', -50, 46]];
 const P = [['2026-02-27', 9], ['2026-03-02', 10], ['2026-03-03', 11], ['2026-04-03', 12.5]], base = { p: 'p', map: { 'FIDELITY MSCI JAPAN INDEX P AC': 'jp' }, costs: [], nav: () => P, fx: () => 1 };
@@ -23,4 +23,14 @@ test('resta les compres de la posició inicial aproximada', () => {
   const o = { id: 'o', p: 'p', f: 'jp', d: '2026-05-01', t: 'buy', n: 30, px: 8, open: true }, r = plan(parseStatement(rows), { ...base, txs: [o] });
   assert.deepEqual(r.open, [{ ...o, d: '2026-03-01', open: 'saldo', n: 20, px: 7 }]);
   assert.equal(plan(parseStatement(rows), { ...base, txs: [{ ...o, open: 'saldo' }] }).old, 2); assert.deepEqual(plan(parseStatement(rows), { ...base, txs: [{ ...o, n: 10, px: 10 }] }).drop, ['o']);
+});
+test('una compra en curs marxa quan arriba la de debò, i només aquella', () => {
+  const o = (id, f, d, amt) => ({ id, p: 'p', f, d, amt }), t = (f, d, eur, x) => ({ p: 'p', f, d, t: 'buy', n: eur / 10, px: 10, ...x }), run = (l, txs, ccy) => [...settled(l, txs, x => x.amt, ccy)].join();
+  const l = [o('a', 'A', '2026-12-21', 30.27), o('b', 'B', '2026-12-21', 14.77)];
+  assert.equal(run(l, [t('A', '2026-12-18', 30.27)]), 'a'); // dilluns, amb el valor de divendres
+  assert.equal(run(l, [t('A', '2026-12-17', 30.27)]), ''); // d'abans de demanar-la
+  assert.equal(run(l, [t('A', '2026-12-22', 32)]), ''); assert.equal(run(l, [t('B', '2026-12-22', 30.27)]), '');
+  assert.equal(run(l, [t('A', '2026-12-22', 30.27, { p: 'q' })]), ''); assert.equal(run(l, [t('A', '2027-02-01', 30.27)]), '');
+  assert.equal(run([o('a', 'A', '2026-12-21', 50), o('c', 'A', '2026-12-22', 50)], [t('A', '2026-12-22', 50)]), 'a'); // una compra només en treu una
+  assert.equal(run(l, [t('A', '2026-12-22', 31.2)], () => 'USD'), 'a');
 });

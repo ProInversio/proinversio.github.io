@@ -1,6 +1,6 @@
 // Dades al dispositiu. Res no surt d'aquí tret dels símbols dels fons que es consulten.
 import { PRICE_API } from './config.js';
-import { iso, addDays } from './core.js';
+import { iso, addDays, freshen } from './core.js';
 const K = 'proinvest:v1', Q = 'proinvest:preus:v1';
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 export const HOUSE = 'Habitatge';
@@ -134,8 +134,7 @@ export async function refresh(ids) {
     const old = cache[key]?.p || [], start = old.length && (old[0][0] <= from || cache[key].from <= from) ? addDays(old.at(-1)[0], -10) : from;
     const j = await api(path, { ...params, from: start });
     if (!j.prices?.length) throw Error('buit');
-    const m = new Map(old); for (const [d, v] of j.prices) if (v > 0) m.set(d, v);
-    cache[key] = { p: [...m].sort((a, b) => a[0] < b[0] ? -1 : 1), at: Date.now(), src: j.source, from: cache[key]?.from < from ? cache[key].from : from };
+    cache[key] = { p: freshen(old, j.prices, start), at: Date.now(), src: j.source, from: cache[key]?.from < from ? cache[key].from : from };
     return j;
   };
   await Promise.all(ids.map(async id => {

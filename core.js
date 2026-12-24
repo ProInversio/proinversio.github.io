@@ -71,6 +71,14 @@ export function at(series, d) {
   return lo ? series[lo - 1] : null;
 }
 
+/** Afegeix els valors acabats de baixar als desats. Si la font ja no dona un dia que tenia un valor impossible, s'oblida. */
+export function freshen(old, got, from) {
+  const good = got.filter(p => p[1] > 0), days = new Set(good.map(p => p[0])), m = new Map(old.filter(([d, v]) => {
+    if (d < from || days.has(d) || !good.length) return true;
+    const near = (at(good, d) || good[0])[1]; return v < near * 1.5 && v > near / 1.5;
+  }));
+  for (const [d, v] of good) m.set(d, v); return [...m].sort((a, b) => a[0] < b[0] ? -1 : 1);
+}
 /** Preus d'un fons: mercat + manuals; on no n'hi ha, els de les pròpies operacions. */
 export function mergePrices(market = [], manual = [], txs = [], f) {
   const m = new Map();

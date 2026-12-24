@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { replay, series, xirr, parseNum, parseImport, mergePrices, at } from '../core.js';
+import { replay, series, xirr, parseNum, parseImport, mergePrices, at, freshen } from '../core.js';
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≈ ${b}`);
 const b = (d, n, px, o = {}) => ({ id: d + n, f: 'A', d, t: 'buy', n, px, ...o });
 test('nombres', () => { for (const [s, v] of [['1.234,56', 1234.56], ['1,234.56', 1234.56], ['13.111', 13.111], ['13,111', 13.111], ['€80.90', 80.9]]) near(parseNum(s), v); near(parseNum('1,234', true), 1234); assert.ok(isNaN(parseNum(''))); });
@@ -19,3 +19,9 @@ test('aportacions vençudes', () => { assert.deepEqual(due({ from: '2025-11-05',
 test('regions', () => { for (const [n, r] of [['Vanguard U.S. 500', 'Estats Units'], ['iShares Emerging Markets', 'Emergents'], ['Fidelity MSCI Pacific ex-Japan', 'Pacífic'], ['Fidelity MSCI Japan', 'Japó'], ['iShares Developed World', 'Global'], ['Fidelity MSCI Europe', 'Europa']]) assert.equal(guessRegion(n), r); });
 test('fusió amb esborrats', () => { const m = mergeStates({ rec: { a: 1 }, st: { a: 1, b: 9 } }, { rec: { a: 2, b: 2, c: 3 }, st: { a: 5, b: 3, c: 1 } }); assert.deepEqual(m.rec, { a: 2, c: 3 }); });
 test('venda queda per a la renda', () => near(replay([b('2025-01-01', 10, 10), b('2025-03-01', 4, 15, { t: 'sell' })]).sales[0].gain, 20));
+test('un valor impossible desapareix quan la font el corregeix', () => {
+  const old = [['2026-12-01', 5], ['2026-12-21', 12], ['2026-12-22', 12.1], ['2026-12-24', 1250]];
+  assert.deepEqual(freshen(old, [['2026-12-21', 12], ['2026-12-23', 12.2]], '2026-12-14'), [['2026-12-01', 5], ['2026-12-21', 12], ['2026-12-22', 12.1], ['2026-12-23', 12.2]]);
+  assert.deepEqual(freshen(old.slice(0, 3), [['2026-12-22', 6]], '2026-12-14').at(-1), ['2026-12-22', 6]); // un canvi de debò de la font s'accepta
+  assert.deepEqual(freshen(old, [['2026-12-23', null]], '2026-12-14'), old);
+});

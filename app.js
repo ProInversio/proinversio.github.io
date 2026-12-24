@@ -597,7 +597,7 @@ function autoTx() {
 }
 
 function syncPanel() {
-  const box = $('#sy');
+  const box = $('#sy'); if (!box) return; // la finestra es pot haver tancat mentre s'activava
   box.innerHTML = db.sync ? `<p class="note">Activada. Obre aquest enllaç a l'altre dispositiu. Qui el tingui pot veure les teves dades, no el comparteixis.</p>
       <div class="acts"><button class="btn p" id="sc">Copia l'enllaç</button><button class="btn d" id="sx">Desactiva</button></div>`
     : `<p class="note">Mòbil i PC amb les mateixes dades. Es xifren al teu dispositiu abans de sortir-ne.</p><p class="err" role="alert" hidden></p><div class="acts"><button class="btn p" id="sn">Activa</button></div>`;

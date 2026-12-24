@@ -40,7 +40,12 @@ globalThis.window?.addEventListener('storage', e => { if (e.key !== K || !e.newV
 /** Hi ha moviments, aportacions periòdiques o pesos que fan servir aquest fons? */
 export const inUse = id => db.txs.some(t => t.f === id || t.to?.f === id) || db.rules.some(r => r.f === id) || db.pend.some(o => o.f === id) || db.ports.some(p => p.targets?.[id] > 0);
 export function save() { stamp(); store(); hooks.saved?.(); }
-function store() { if (globalThis.localStorage) localStorage.setItem(K, JSON.stringify(db)); mirror('db', db); }
+function store() {
+  const s = JSON.stringify(db);
+  // Si el navegador no té més espai, els preus es treuen: es poden tornar a baixar i els moviments no.
+  if (globalThis.localStorage) try { localStorage.setItem(K, s); } catch { localStorage.removeItem(Q); localStorage.setItem(K, s); }
+  mirror('db', db);
+}
 const saveCache = () => { mirror('cache', cache); try { localStorage.setItem(Q, JSON.stringify(cache)); } catch { /* la memòria cau és prescindible */ } };
 
 export function backup() { const { ui, stamps, sync, ...rest } = db; return { ...rest, exported: new Date().toISOString() }; }

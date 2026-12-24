@@ -585,6 +585,8 @@ function autoTx() {
     const w = r.f === '*' ? db.ports.find(p => p.id === r.p)?.targets : { [r.f]: 100 }; if (!w) break;
     const sum = Object.values(w).reduce((a, b) => a + b, 0), list = Object.entries(w).filter(([, x]) => x > 0).map(([f, x]) => ({ f, part: x / sum, q: cache[f]?.p?.find(q => q[0] >= d) }));
     if (!list.length || list.some(x => !x.q || !db.funds[x.f])) break;
+    // El fons encara no existia: aquell mes no es podia comprar.
+    if (list.some(x => cache[x.f].p[0][0] > addDays(d, 10))) { r.last = d; continue; }
     for (const { f, part, q: day } of list) {
       const q = [day[0], ((prevDay(r.p) && !isCrypto(fund(f)) && navBefore(cache[f].p, day[0])) || day)[1]];
       const id = `a-${r.id}-${d.slice(0, 7)}-${f}`; if (db.txs.some(t => t.id === id)) continue;

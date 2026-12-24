@@ -11,6 +11,8 @@ export const fxAt = (c, d) => {
   // Sense canvi de mercat, el de l'última operació en aquesta divisa.
   return sortTx(db.txs).filter(t => t.fx && fund(t.f).ccy === c).at(-1)?.fx || 1;
 };
+/** Fals si encara no s'ha pogut baixar el canvi d'aquesta divisa: aleshores fxAt torna 1. */
+export const hasFx = c => c === 'EUR' || !!cache['FX:' + c]?.p?.length || db.txs.some(t => t.fx && fund(t.f).ccy === c);
 export const quote = (f, d) => { const p = at(prices(f), d) || prices(f)[0]; return p ? p[1] * fxAt(fund(f).ccy, d) : 0; };
 
 /** Comissions cobrades al compte (gestió, custòdia) de les carteres d'aquests moviments, des que comencen. */

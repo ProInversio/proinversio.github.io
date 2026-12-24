@@ -1,6 +1,6 @@
 import { replay, xirr, at, addDays, parseNum, parseEur, parseImport, sortTx, versus, rebalance, due, isCrypto, guessRegion, REGIONS, EPS } from './core.js';
 import { db, cache, save, uid, backup, restore, combine, MIRROR, refresh, search, INDEXES, indexKey, indexName, terOf, inUse, hooks, needsBackup, HOUSE } from './store.js';
-import { fund, reset, prices, fxAt, quote, summary, history, backdate, guessed, atMarket, since } from './calc.js';
+import { fund, reset, prices, fxAt, hasFx, quote, summary, history, backdate, guessed, atMarket, since } from './calc.js';
 import { pushState, enablePush, disablePush, testPush } from './push.js';
 import { sync, join, newCode, validCode } from './sync.js';
 import { lineChart } from './chart.js';
@@ -323,7 +323,7 @@ function txSheet(tx, preFund) {
     const near = (id, d) => { const p = at(cache[id]?.p || [], d); return p && Date.parse(d) - Date.parse(p[0]) < 6 * 864e5 ? p : null; };
     const prev = type === 'buy' && prevDay(F.p.value) && !isCrypto(f), q = prev ? navBefore(cache[F.f.value]?.p || [], F.d.value) : near(F.f.value, F.d.value);
     if (!touchedPx) { F.px.value = q ? v(q[1]) : ''; total('px'); }
-    if (!touchedFx && f.ccy !== 'EUR') F.fx.value = v(fxAt(f.ccy, F.d.value));
+    if (!touchedFx && f.ccy !== 'EUR') F.fx.value = hasFx(f.ccy) ? v(fxAt(f.ccy, F.d.value)) : '';
     $('#hint').textContent = q ? `Valor liquidatiu del ${date(q[0])}: ${num(q[1], 4)} ${f.ccy}${prev ? '. És el del dia hàbil anterior, el que aplica MyInvestor.' : ''}` : prev && cache[F.f.value]?.p?.length && F.d.value ? 'El valor del dia hàbil anterior encara no s\'ha publicat. Escriu-lo tu o torna-hi demà.' : '';
     if (type === 'transfer' && isNew && !F.tpx.dataset.t) { const z = near(F.tf.value, F.d.value); F.tpx.value = z ? v(z[1]) : ''; }
   };
@@ -331,7 +331,8 @@ function txSheet(tx, preFund) {
     if (who !== 'px') by = who; if (by === 'tot') { if (px > 0 && s > 0) F.n.value = v((s / px).toFixed(isCrypto(fund(F.f.value)) ? 8 : 4)); } else if (n > 0 && px > 0) F.tot.value = v((n * px).toFixed(2)); };
   $$('[data-tt]').forEach(b => b.onclick = () => { type = b.dataset.tt; sync(); });
   F.n.oninput = () => total('n'); F.px.oninput = () => { touchedPx = true; total('px'); }; F.tot.oninput = () => total('tot'); F.fx.oninput = () => touchedFx = true; F.tpx.oninput = () => F.tpx.dataset.t = 1;
-  F.f.onchange = () => F.f.value === '+' ? fundForm(null, id => txSheet(null, id)) : sync(); F.d.onchange = sync; F.p.onchange = sync; F.tf.onchange = sync;
+  let ccy = fund(t.f || F.f.value).ccy;
+  F.f.onchange = () => { if (F.f.value === '+') return fundForm(null, id => txSheet(null, id)); const c = fund(F.f.value).ccy; if (c !== ccy) { ccy = c; touchedFx = false; } sync(); }; F.d.onchange = sync; F.p.onchange = sync; F.tf.onchange = sync;
   $('#tf').onsubmit = e => {
     e.preventDefault(); const err = m => { const x = $('.err', sheet); x.hidden = false; x.textContent = m; };
     const n = parseNum(F.n.value), px = parseNum(F.px.value), fee = F.fee.value ? parseEur(F.fee.value) : 0, ccy = fund(F.f.value).ccy, fx = ccy === 'EUR' ? 1 : parseNum(F.fx.value);
@@ -350,6 +351,7 @@ function txSheet(tx, preFund) {
     db.txs = next; if (isNew) settle([o]); changed('Desat'); update();
   };
   if (!isNew) $('#del').onclick = e => { if (e.target.dataset.ok) { const undo = erasing(() => { db.txs = db.txs.filter(x => x.id !== t.id); }); changed('Moviment esborrat', undo); } else { e.target.dataset.ok = 1; e.target.textContent = 'Segur? Esborra'; } };
+  view.sync = () => { if ($('#tf')?.elements === F) sync(); }; // els preus poden arribar amb el formulari obert
   sync();
 }
 
@@ -584,7 +586,7 @@ function autoTx() {
   for (const r of db.rules) for (const d of due(r, today())) {
     const w = r.f === '*' ? db.ports.find(p => p.id === r.p)?.targets : { [r.f]: 100 }; if (!w) break;
     const sum = Object.values(w).reduce((a, b) => a + b, 0), list = Object.entries(w).filter(([, x]) => x > 0).map(([f, x]) => ({ f, part: x / sum, q: cache[f]?.p?.find(q => q[0] >= d) }));
-    if (!list.length || list.some(x => !x.q || !db.funds[x.f])) break;
+    if (!list.length || list.some(x => !x.q || !db.funds[x.f] || !hasFx(fund(x.f).ccy))) break;
     // El fons encara no existia: aquell mes no es podia comprar.
     if (list.some(x => cache[x.f].p[0][0] > addDays(d, 10))) { r.last = d; continue; }
     for (const { f, part, q: day } of list) {
@@ -630,7 +632,7 @@ async function refreshAll(force) {
   const ids = Object.keys(db.funds); if (!ids.length) return;
   if (!force && ids.every(f => cache[f]) && Date.now() - (cache.at || 0) < 30 * 6e4) return;
   view.busy = true; $('#refresh').classList.add('spin');
-  try { view.failed = await refresh(ids); const n = autoTx(); if (n) toast(`${n === 1 ? 'S\'ha apuntat 1 compra periòdica' : `S'han apuntat ${n} compres periòdiques`}`); } finally { view.busy = false; try { const l = await newAlerts(); view.notes = [...new Set([...view.notes, ...l])]; } catch { /* sense memòria cau no hi ha alertes */ } render(); }
+  try { view.failed = await refresh(ids); const n = autoTx(); if (n) toast(`${n === 1 ? 'S\'ha apuntat 1 compra periòdica' : `S'han apuntat ${n} compres periòdiques`}`); } finally { view.busy = false; try { const l = await newAlerts(); view.notes = [...new Set([...view.notes, ...l])]; } catch { /* sense memòria cau no hi ha alertes */ } render(); view.sync?.(); }
 }
 
 document.addEventListener('click', e => {

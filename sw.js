@@ -3,7 +3,7 @@ import { reset } from './calc.js';
 import { iso } from './core.js';
 import { compose } from './notify.js';
 
-const C = 'proinvest-24', FILES = ['./', 'index.html', 'app.css', 'app.js', 'ui.js', 'toolsui.js', 'tools.js', 'statement.js', 'files.js', 'notify.js', 'lock.js', 'ocr.js', 'core.js', 'store.js', 'calc.js', 'push.js', 'sync.js', 'chart.js', 'format.js', 'config.js', 'manifest.webmanifest', 'fonts/instrument-sans-latin-wght-normal.woff2', 'icons/icon-192.png'];
+const C = 'proinvest-25', FILES = ['./', 'index.html', 'app.css', 'app.js', 'ui.js', 'toolsui.js', 'tools.js', 'statement.js', 'files.js', 'notify.js', 'lock.js', 'ocr.js', 'core.js', 'store.js', 'calc.js', 'push.js', 'sync.js', 'chart.js', 'format.js', 'config.js', 'manifest.webmanifest', 'fonts/instrument-sans-latin-wght-normal.woff2', 'icons/icon-192.png'];
 // 'reload' evita que la memòria cau del navegador barregi fitxers de dues versions.
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('proinvest-') && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));

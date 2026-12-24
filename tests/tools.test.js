@@ -63,3 +63,12 @@ test('el patrimoni net suma cada peça des del dia que hi és', () => {
   assert.equal(r.whole, '2026-01-04'); assert.deepEqual(r.news['2026-01-03'], ['home']); // un compte petit no mou l'inici
   assert.deepEqual(T.netPoints([], [], '2026-01-07').pts, []); assert.equal(T.netPoints([], [part('cash', '2016-01-01', 5)], '2026-01-07').pts.at(-1).v, 5); assert.ok(T.netPoints([], [part('cash', '2016-01-01', 5)], '2026-01-07').pts.length < 810);
 });
+test('arregla els comptes amb interès que havien quedat sense créixer', () => {
+  const a = { rate: 2, how: 'TIN', held: true, bal: [['2026-12-01', 5000, .016], ['2026-12-22', 5000]] }, m = T.mendRate(a); assert.equal(m.bal[0][2], .016); assert.ok(m.bal[1][2] > .016);
+  assert.equal(T.mendRate(m), m); const free = { bal: [['2026-12-01', 5000, .02], ['2026-12-22', 5000]] }; assert.equal(T.mendRate(free), free);
+});
+test('un interès nou al préstec no canvia el que ja s\'havia pagat', () => {
+  const l = { bal: [['2026-08-01', 84000]], rate: 2, pay: 400, day: 1 }, n = { ...l, rate: 3.1, bal: [...T.loanPast(l, '2026-12-24'), ['2026-12-24', T.loanAt(l, '2026-12-24')]] };
+  for (const d of ['2026-08-01', '2026-09-15', '2026-11-01', '2026-12-10', '2026-12-24', '2026-12-31']) assert.equal(T.loanAt(n, d), T.loanAt(l, d));
+  assert.ok(T.loanAt(n, '2027-06-01') > T.loanAt(l, '2027-06-01'));
+});

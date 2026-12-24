@@ -11,7 +11,7 @@ import { toolList, openTool, goalForm, accountForm, cashSheet, renderAccounts, l
 import { readXlsx, parseStatement, matchFund, navBefore, plan, settled } from './statement.js';
 import { newAlerts } from './notify.js';
 import { guard, lockPanel, unlocked } from './lock.js';
-import { readShot, shotRows, loanAt } from './tools.js';
+import { readShot, shotRows, loanAt, mendRate } from './tools.js';
 
 const main = $('#main'), loanLeft = l => loanAt(l, today());
 const watched = () => Object.keys(db.funds).filter(f => db.funds[f].watch);
@@ -658,6 +658,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { up
 addEventListener('hashchange', joinFromLink);
 // Treu l'ampliació que hagi pogut quedar d'abans.
 if (matchMedia('(display-mode: standalone)').matches) $('meta[name=viewport]').content += ',maximum-scale=1';
+const mended = db.accounts.map(mendRate); if (mended.some((a, i) => a !== db.accounts[i])) { db.accounts = mended; save(); }
 guard(); render(); update().then(pull); joinFromLink(); openShared(); navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) {
   const sw = navigator.serviceWorker, had = !!sw.controller; let fresh = false;

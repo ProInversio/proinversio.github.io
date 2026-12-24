@@ -8,6 +8,12 @@ export function netRate(pc, how, held) { const r = pc / 100, m = how === 'TIN' ?
 const grown = ([d, v, e], to) => v * (1 + (e || 0)) ** (Math.max(0, Date.parse(to) - Date.parse(d)) / 864e5 / 365);
 /** Saldo d'un compte un dia: l'últim que vas posar ([data, import, creixement anual]) més els interessos des de llavors. */
 export function balanceAt(bal, d) { const b = at(bal, d); return b ? grown(b, d) : 0; }
+/** Fins a la versió 25, posar l'interès amb una data anterior deixava els saldos posteriors sense créixer. Torna el compte arreglat, o el mateix si estava bé. */
+export function mendRate(a) {
+  if (!(a.rate > 0) || a.bal.at(-1)?.[2]) return a;
+  const e = netRate(a.rate, a.how, a.held !== false), last = a.bal.findLastIndex(b => b[2]);
+  return { ...a, bal: a.bal.map((b, i) => i > last ? [b[0], b[1], e] : b) };
+}
 /** Suma (o resta) un import un dia concret i arrossega el canvi als saldos posteriors. */
 export function moveCash(bal, day, amount) {
   const d = day < bal[0][0] ? bal[0][0] : day, r = at(bal, d)[2], cents = v => Math.round(v * 100) / 100;
@@ -29,6 +35,13 @@ export function loanAt(l, d) {
   const b = at(l.bal, d); if (!b) return 0; let left = b[1];
   for (let p = nextPay(b[0], l.day); p <= d && left > 0; p = nextPay(p, l.day)) left = pay(l, left).left;
   return left;
+}
+/** Els saldos d'abans d'un dia, quota a quota: així un interès o una quota nous no canvien el que ja havia passat. */
+export function loanPast(l, d) {
+  const out = l.bal.filter(b => b[0] < d).slice(0, 1); if (!out.length) return out;
+  for (let p = nextPay(out[0][0], l.day); p < d; p = nextPay(p, l.day)) out.push([p, loanAt(l, p)]);
+  for (const b of l.bal) if (b[0] < d && !out.some(x => x[0] === b[0])) out.push(b);
+  return out.sort((a, b) => a[0] < b[0] ? -1 : 1);
 }
 /** Què en queda des d'avui: última quota, interessos i saldo després de cada pagament. null si la quota no cobreix els interessos. */
 export function loanPlan(l, d, extra = 0) {

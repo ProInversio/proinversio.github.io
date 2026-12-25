@@ -105,3 +105,9 @@ main>.card+.card{margin-top:12px}[id^=sec-]{scroll-margin-top:12px}
 .item .s.up{color:var(--up)}.item .s.down{color:var(--down)}
 .day{padding:2px 0 8px;border-bottom:1px solid var(--line)}
 .plain small{display:block;font-size:13px;font-weight:500}.plain th small{color:var(--ink2)}.plain th b{font-weight:600;color:var(--ink)}
+
+.switch{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:48px;color:var(--ink);font-size:16px}
+.switch input{appearance:none;flex:none;position:relative;width:52px;height:32px;min-height:32px;margin:0;padding:0;border:2px solid var(--ink2);border-radius:16px;background:var(--soft);cursor:pointer;transition:background .15s}
+.switch input::after{content:"";position:absolute;top:4px;left:4px;width:20px;height:20px;border-radius:50%;background:var(--ink2);transition:transform .15s}
+.switch input:checked{background:var(--accent);border-color:var(--accent)}.switch input:checked::after{transform:translateX(20px);background:var(--bg)}
+@media(prefers-reduced-motion:reduce){.switch input,.switch input::after{transition:none}}

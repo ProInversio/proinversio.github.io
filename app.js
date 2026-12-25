@@ -506,15 +506,15 @@ async function shotSheet(imgs, p) {
 
 function settingsSheet() {
   show('Configuració', `<h2>Carteres</h2><ul class="list">${db.ports.map(p => `<li><button class="item" data-editport="${esc(p.id)}"><span class="n">${esc(p.name)}</span><span class="s">Edita</span></button></li>`).join('')}</ul>
+    <h2 class="sp">Bloqueig</h2><div id="lb"></div>
     <h2 class="sp">Aportacions periòdiques</h2><div class="acts" style="margin-top:8px"><button class="btn" data-rules>${db.rules.length ? `Gestiona (${db.rules.length})` : 'Configura-les'}</button></div>
     <h2 class="sp">Sincronització</h2><div id="sy"></div>
     <h2 style="margin-top:20px">Còpia de seguretat</h2><p class="note">Un fitxer amb totes les dades, per guardar-lo on vulguis.</p>
     <div class="acts"><button class="btn p" id="exp">Desa una còpia</button><button class="btn" data-restore>Carrega una còpia</button></div>
     <h2 class="sp">Avisos</h2><div id="pu"></div>
-    <h2 class="sp">Bloqueig</h2><div id="lo"></div>
     <h2 class="sp">Giny per a Android</h2><p class="note">El valor i el guany del dia a la pantalla d'inici. Fa servir la sincronització xifrada per saber què tens.</p><div class="acts"><a class="btn" href="giny.apk" download>1. Baixa el giny</a><button class="btn" id="gi">2. Connecta'l</button></div>
     <p class="note" style="margin-top:22px">Versió ${VERSION}. Els valors dels fons són orientatius i es publiquen un cop per dia hàbil.</p>`);
-  pushPanel(); syncPanel(); lockPanel($('#lo'));
+  pushPanel(); syncPanel(); lockPanel($('#lb'));
   // El navegador només obre el giny just després d'un toc: si cal activar la sincronització, es demana un segon toc.
   $('#gi').onclick = async () => { if (!db.sync) { try { await join(newCode()); syncPanel(); toast('Sincronització activada. Torna a prémer Connecta\'l'); } catch { toast('Sense connexió no es pot connectar'); } return; } location.href = `intent://connecta#Intent;scheme=proinversio;package=io.github.proinversio.giny;S.codi=${db.sync};S.browser_fallback_url=${encodeURIComponent(location.origin + location.pathname + '#giny')};end`; };
   $('#exp').onclick = saveCopy;

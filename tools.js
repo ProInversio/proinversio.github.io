@@ -107,7 +107,7 @@ export function drawdown(idx) {
 export function volatility(s, today) {
   const p = s.filter(x => x[0] >= addDays(today, -366)), r = []; for (let i = 1; i < p.length; i++) r.push(Math.log(p[i][1] / p[i - 1][1]));
   if (r.length < 60) return null; const m = r.reduce((a, b) => a + b, 0) / r.length;
-  return Math.sqrt(r.reduce((a, b) => a + (b - m) ** 2, 0) / (r.length - 1) * 252);
+  return Math.sqrt(r.reduce((a, b) => a + (b - m) ** 2, 0) / (r.length - 1) * (r.length / (dayNum(p.at(-1)[0]) - dayNum(p[0][0])) > .8 ? 365 : 252)); // la cripto té preu cada dia
 }
 export const volWord = v => v < .03 ? 'Molt tranquil' : v < .08 ? 'Tranquil' : v < .14 ? 'Moviment moderat' : v < .2 ? 'Es mou força' : 'Es mou molt';
 /** Semblança de dos fons (correlació de rendiments setmanals de l'últim any). */

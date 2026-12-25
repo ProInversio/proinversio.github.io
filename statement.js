@@ -92,8 +92,8 @@ export function plan(st, { p, map, txs, costs, nav, fx }) {
     const q = navBefore(nav(f), o.d), near = q?.[0] || before(o.d);
     const i = free.findIndex(t => t.f === f && t.t === type && t.d >= addDays(near, -3) && t.d <= addDays(o.d, 3) && Math.abs(t.n * t.px * (t.fx || 1) - eur) <= eur * .01 + .02), old = i < 0 ? null : free.splice(i, 1)[0];
     if (old && !old.auto) { out.same++; continue; }
-    if (!q) { out.wait++; continue; }
-    const c = fx(f, q[0]), n = +(eur / q[1] / c).toFixed(3); if (!(n > 0)) continue;
+    const c = q && fx(f, q[0]); if (!c) { out.wait++; continue; } // encara falta el valor o el canvi
+    const n = +(eur / q[1] / c).toFixed(3); if (!(n > 0)) continue;
     let id = `mi-${q[0]}-${f}`; for (let k = 2; ids.has(id); k++) id = `mi-${q[0]}-${f}-${k}`; ids.add(id);
     const t = { id: old?.id || id, p, f, d: q[0], t: type, n, px: +(eur / n / c).toFixed(5) }; if (c !== 1) t.fx = +c.toFixed(5);
     (old ? out.swap : out.add).push(t); all.push({ ...t, op: o.d });
@@ -104,6 +104,6 @@ export function plan(st, { p, map, txs, costs, nav, fx }) {
     const k = o.fx || 1, n = +(o.n - l.reduce((a, t) => a + t.n, 0)).toFixed(3), cost = o.n * o.px * k - l.reduce((a, t) => a + t.n * t.px * (t.fx || 1), 0);
     if (n > o.n * .005 && cost > 0) out.open.push({ ...o, d: addDays(st.first, -1), open: 'saldo', n, px: +(cost / n / k).toFixed(5) }); else out.drop.push(o.id);
   }
-  out.costs = st.costs.filter(c => !costs.some(x => x.p === p && (x.id === c.id || (Math.abs(x.eur - c.eur) < .005 && Math.abs(Date.parse(x.d) - Date.parse(c.d)) < 4 * 864e5)))).map(c => ({ ...c, p }));
+  out.costs = st.costs.filter(c => !costs.some(x => x.p === p && (x.id === c.id || x.id === `${c.id}-${p}` || (Math.abs(x.eur - c.eur) < .005 && Math.abs(Date.parse(x.d) - Date.parse(c.d)) < 4 * 864e5)))).map(c => ({ ...c, p, id: costs.some(x => x.id === c.id) ? `${c.id}-${p}` : c.id })); // una altra cartera pot tenir la del mateix trimestre
   return out;
 }

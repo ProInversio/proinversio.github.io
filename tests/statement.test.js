@@ -15,6 +15,10 @@ test('aplica el valor del dia hàbil anterior i espera si no ha sortit', () => {
   assert.equal(navBefore(P, '2026-03-03')[1], 10); assert.equal(navBefore(P, '2026-03-02')[1], 9); assert.equal(navBefore(P, '2026-04-07'), undefined);
   const r = plan(parseStatement(rows), { ...base, txs: [] }); assert.deepEqual(r.add, [{ id: 'mi-2026-03-02-jp', p: 'p', f: 'jp', d: '2026-03-02', t: 'buy', n: 10, px: 10 }]); assert.equal(r.wait, 1); assert.equal(r.costs.length, 2);
 });
+test('sense canvi de divisa espera, i la comissió d\'una altra cartera no hi topa', () => {
+  const st = parseStatement(rows), other = st.costs.map(c => ({ ...c, p: 'q' })), r = plan(st, { ...base, txs: [], costs: other, fx: () => null }); assert.equal(r.add.length, 0); assert.equal(r.wait, 2);
+  assert.deepEqual(r.costs.map(c => c.id), ['mi-g1T-2026-p', 'mi-c-2026-04-06-p']); assert.equal(plan(st, { ...base, txs: [], costs: [...other, ...r.costs] }).costs.length, 0);
+});
 test('no repeteix el que ja hi ha i corregeix la compra periòdica', () => {
   const st = parseStatement(rows), one = plan(st, { ...base, txs: [] }).add, two = plan(st, { ...base, txs: one, costs: st.costs.map(c => ({ ...c, p: 'p' })) }); assert.equal(two.add.length, 0); assert.equal(two.same, 1); assert.equal(two.costs.length, 0);
   const a = plan(st, { ...base, txs: [{ id: 'a-1', p: 'p', f: 'jp', d: '2026-03-03', t: 'buy', n: 9.0909, px: 11, auto: true }] }); assert.equal(a.swap[0].id, 'a-1'); assert.equal(a.swap[0].n, 10); assert.equal(a.add.length, 0);

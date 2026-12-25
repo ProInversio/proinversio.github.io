@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { replay, series, xirr, parseNum, parseImport, mergePrices, at, freshen } from '../core.js';
+import { replay, series, xirr, parseNum, parsePrice, parseImport, mergePrices, at, freshen } from '../core.js';
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≈ ${b}`);
 const b = (d, n, px, o = {}) => ({ id: d + n, f: 'A', d, t: 'buy', n, px, ...o });
 test('nombres', () => { for (const [s, v] of [['1.234,56', 1234.56], ['1,234.56', 1234.56], ['13.111', 13.111], ['13,111', 13.111], ['€80.90', 80.9]]) near(parseNum(s), v); near(parseNum('1,234', true), 1234); assert.ok(isNaN(parseNum(''))); });
@@ -24,4 +24,7 @@ test('un valor impossible desapareix quan la font el corregeix', () => {
   assert.deepEqual(freshen(old, [['2026-12-21', 12], ['2026-12-23', 12.2]], '2026-12-14'), [['2026-12-01', 5], ['2026-12-21', 12], ['2026-12-22', 12.1], ['2026-12-23', 12.2]]);
   assert.deepEqual(freshen(old.slice(0, 3), [['2026-12-22', 6]], '2026-12-14').at(-1), ['2026-12-22', 6]); // un canvi de debò de la font s'accepta
   assert.deepEqual(freshen(old, [['2026-12-23', null]], '2026-12-14'), old);
+});
+test('un preu amb punt es llegeix segons el valor conegut', () => {
+  assert.equal(parsePrice('95.000', 88000), 95000); assert.equal(parsePrice('13.111', 12.9), 13.111); assert.equal(parsePrice('1.234,5', 1200), 1234.5); assert.equal(parsePrice('100000', 88000), 100000); assert.equal(parsePrice('13.111'), 13.111); assert.ok(isNaN(parsePrice('', 5)));
 });

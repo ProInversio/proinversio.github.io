@@ -1,4 +1,4 @@
-import { replay, xirr, at, addDays, parseNum, parseEur, parseImport, sortTx, versus, rebalance, due, isCrypto, guessRegion, REGIONS, EPS } from './core.js';
+import { replay, xirr, at, addDays, parseNum, parseEur, parsePrice, parseImport, sortTx, versus, rebalance, due, isCrypto, guessRegion, REGIONS, EPS } from './core.js';
 import { db, cache, save, uid, backup, restore, combine, MIRROR, refresh, search, INDEXES, indexKey, indexName, terOf, inUse, hooks, needsBackup, HOUSE } from './store.js';
 import { fund, reset, prices, fxAt, hasFx, quote, summary, history, backdate, guessed, atMarket, since } from './calc.js';
 import { pushState, enablePush, disablePush, testPush } from './push.js';
@@ -278,7 +278,7 @@ function fundSheet(id) {
       axis: v => num(v, 2), label: `Valor liquidatiu de ${f.name}`, tip: p => `<b>${num(p.v, 4)} ${esc(f.ccy)}</b><br>${pct(p.v / pts[0].v - 1)}<br>${date(p.d)}` });
     $$('[data-fr]').forEach(b => b.onclick = () => { r = b.dataset.fr; draw(); });
   };
-  $('#al').onsubmit = e => { e.preventDefault(); for (const [k, n] of [['above', 'a'], ['below', 'b']]) { const v = parseNum(e.target.elements[n].value); if (v > 0) f[k] = v; else delete f[k]; } save(); toast(f.above || f.below ? 'Alerta desada' : 'Sense alerta'); };
+  $('#al').onsubmit = e => { e.preventDefault(); for (const [k, n] of [['above', 'a'], ['below', 'b']]) { const v = parsePrice(e.target.elements[n].value, prices(id).at(-1)?.[1]); if (v > 0) f[k] = v; else delete f[k]; } save(); toast(f.above || f.below ? 'Alerta desada' : 'Sense alerta'); };
   $('#wt').onclick = () => { f.watch = !f.watch; if (!f.watch && !inUse(id)) { delete db.funds[id]; delete cache[id]; } changed(f.watch ? 'Afegit a seguiment' : 'Ja no el segueixes'); update(true); };
   draw();
 }
@@ -327,7 +327,7 @@ function txSheet(tx, preFund) {
     $('#hint').textContent = q ? `Valor liquidatiu del ${date(q[0])}: ${num(q[1], 4)} ${f.ccy}${prev ? '. És el del dia hàbil anterior, el que aplica MyInvestor.' : ''}` : prev && cache[F.f.value]?.p?.length && F.d.value ? 'El valor del dia hàbil anterior encara no s\'ha publicat. Escriu-lo tu o torna-hi demà.' : '';
     if (type === 'transfer' && isNew && !F.tpx.dataset.t) { const z = near(F.tf.value, F.d.value); F.tpx.value = z ? v(z[1]) : ''; }
   };
-  const total = who => { const n = parseNum(F.n.value), px = parseNum(F.px.value), s = parseEur(F.tot.value);
+  const total = who => { const n = parseNum(F.n.value), px = parsePrice(F.px.value, prices(F.f.value).at(-1)?.[1]), s = parseEur(F.tot.value);
     if (who !== 'px') by = who; if (by === 'tot') { if (px > 0 && s > 0) F.n.value = v((s / px).toFixed(isCrypto(fund(F.f.value)) ? 8 : 4)); } else if (n > 0 && px > 0) F.tot.value = v((n * px).toFixed(2)); };
   $$('[data-tt]').forEach(b => b.onclick = () => { type = b.dataset.tt; sync(); });
   F.n.oninput = () => total('n'); F.px.oninput = () => { touchedPx = true; total('px'); }; F.tot.oninput = () => total('tot'); F.fx.oninput = () => touchedFx = true; F.tpx.oninput = () => F.tpx.dataset.t = 1;
@@ -335,7 +335,7 @@ function txSheet(tx, preFund) {
   F.f.onchange = () => { if (F.f.value === '+') return fundForm(null, id => txSheet(null, id)); const c = fund(F.f.value).ccy; if (c !== ccy) { ccy = c; touchedFx = false; } sync(); }; F.d.onchange = sync; F.p.onchange = sync; F.tf.onchange = sync;
   $('#tf').onsubmit = e => {
     e.preventDefault(); const err = m => { const x = $('.err', sheet); x.hidden = false; x.textContent = m; };
-    const n = parseNum(F.n.value), px = parseNum(F.px.value), fee = F.fee.value ? parseEur(F.fee.value) : 0, ccy = fund(F.f.value).ccy, fx = ccy === 'EUR' ? 1 : parseNum(F.fx.value);
+    const n = parseNum(F.n.value), px = parsePrice(F.px.value, prices(F.f.value).at(-1)?.[1]), fee = F.fee.value ? parseEur(F.fee.value) : 0, ccy = fund(F.f.value).ccy, fx = ccy === 'EUR' ? 1 : parseNum(F.fx.value);
     if (!(n > 0) || !(px > 0)) return err('Les participacions i el preu han de ser més grans que zero.');
     if (!(fee >= 0)) return err('La comissió no és un número vàlid.');
     if (!(fx > 0)) return err('Falta el canvi a euros.');
@@ -343,7 +343,7 @@ function txSheet(tx, preFund) {
     if (fx !== 1) o.fx = fx; if (fee && type !== 'transfer') o.fee = fee; if (t.open && F.d.value === t.d) o.open = t.open;
     const note = F.note.value.trim(), tags = [...new Set(F.tags.value.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean))]; if (note) o.note = note; if (tags.length) o.tags = tags;
     if (t.auto) o.auto = true;
-    if (type === 'transfer') { const tn = parseNum(F.tn.value), tpx = parseNum(F.tpx.value);
+    if (type === 'transfer') { const tn = parseNum(F.tn.value), tpx = parsePrice(F.tpx.value, prices(F.tf.value).at(-1)?.[1]);
       if (F.tf.value === o.f) return err('Tria un fons de destinació diferent.'); if (!(tn > 0)) return err('Falten les participacions rebudes.');
       o.to = { f: F.tf.value, n: tn, px: tpx > 0 ? tpx : 0 }; }
     const next = isNew ? [...db.txs, o] : db.txs.map(x => x.id === o.id ? o : x);
@@ -380,7 +380,7 @@ function fundForm(id, done, title) {
     if (!id) { done(add(o)); update(true); return; }
     const ter = parseNum(E.ter.value); if (ter >= 0 && ter < 20) o.ter = ter; else delete o.ter;
     if (o.symbol !== f.symbol || o.isin !== f.isin) delete cache[id];
-    if (E.mv.value) { const x = parseNum(E.mv.value); if (!(x > 0)) { const r = $('.err', sheet); r.hidden = false; r.textContent = 'El valor ha de ser més gran que zero.'; return; }
+    if (E.mv.value) { const x = parsePrice(E.mv.value, prices(id).at(-1)?.[1]); if (!(x > 0)) { const r = $('.err', sheet); r.hidden = false; r.textContent = 'El valor ha de ser més gran que zero.'; return; }
       o.manual = [...(f.manual || []).filter(m => m[0] !== E.md.value), [E.md.value, x]].sort(); }
     db.funds[id] = o; changed('Desat'); update(true);
   };

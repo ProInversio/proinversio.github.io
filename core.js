@@ -16,6 +16,12 @@ export function parseNum(s, commaThousands = false) {
   return s === '' || s === '-' ? NaN : Number(s);
 }
 
+/** Un preu escrit "95.000" pot ser 95 o 95 mil: es tria el que s'assembla més al preu que ja se sap. */
+export function parsePrice(s, ref) {
+  const a = parseNum(s), b = parseEur(s); if (a === b || !(a > 0) || !(ref > 0)) return a;
+  return Math.abs(Math.log(b / ref)) < Math.abs(Math.log(a / ref)) ? b : a;
+}
+
 const ORDER = { buy: 0, transfer: 1, sell: 2 };
 export const sortTx = txs => txs.map((t, i) => [t, i])
   .sort(([a, i], [b, j]) => a.d < b.d ? -1 : a.d > b.d ? 1 : ORDER[a.t] - ORDER[b.t] || i - j).map(x => x[0]);

@@ -14,7 +14,9 @@ export async function newAlerts() {
       : a.k === 'drop' ? `${n} ha caigut un ${pct(-a.v).replace('+', '')}` : `${n} és al valor més alt des del ${date(a.since)}`; });
 }
 export function reminders(day) {
-  const d = +day.slice(8); return db.rules.filter(r => r.remind && r.day === d && r.from <= day).map(r => `Avui toca aportar${db.ui.hide ? '' : ' ' + money(r.eur)}${r.f === '*' ? '' : ` a ${fund(r.f).name}`}`);
+  // El cap de setmana no hi ha avís diari: el que hi tocava es recorda dilluns.
+  const days = new Date(day + 'T12:00:00Z').getUTCDay() === 1 ? [addDays(day, -2), addDays(day, -1), day] : [day], when = d => d === day ? 'Avui toca' : `${date(d, { weekday: 'long' }).replace(/^./, c => c.toUpperCase())} tocava`;
+  return days.flatMap(d => db.rules.filter(r => r.remind && r.day === +d.slice(8) && r.from <= d).map(r => `${when(d)} aportar${db.ui.hide ? '' : ' ' + money(r.eur)}${r.f === '*' ? '' : ` a ${fund(r.f).name}`}`));
 }
 /** Títol i text de l'avís segons el dia i la freqüència triada. */
 export async function compose(day) {

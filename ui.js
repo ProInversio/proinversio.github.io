@@ -39,7 +39,7 @@ export const legend = rows => `<div class="legend">${rows.map(([n, c]) => `<span
 export const say = m => { const x = $('.err', sheet); x.hidden = false; x.textContent = m; };
 
 export function show(title, html, back) {
-  sheet.innerHTML = `<div class="in"><div class="row">${back ? `<button class="ico" data-up data-tool="${back}" aria-label="Enrere"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>` : ''}<h2>${esc(title)}</h2><button class="ico" data-close aria-label="Tanca"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>${html}</div>`;
+  sheet.innerHTML = `<div class="in"><div class="row">${back ? `<button class="ico" data-up ${back.startsWith('loan:') ? `data-loan="${esc(back.slice(5))}"` : `data-tool="${back}"`} aria-label="Enrere"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>` : ''}<h2>${esc(title)}</h2><button class="ico" data-close aria-label="Tanca"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>${html}</div>`;
   if (!sheet.open) { sheet.showModal(); mark(); } sheet.scrollTop = 0; if (tst.className) sheet.append(tst);
 }
 export const close = () => sheet.close();

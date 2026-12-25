@@ -57,6 +57,22 @@ export function loanPlan(l, d, extra = 0) {
   return left > 0 ? null : { end: p, interest, n: pts.length - 1, pts };
 }
 /**
+ * Quadre d'amortització sencer: { d, pay, i, c, left, past }. Si un saldo posat a mà no surt de la quota, la fila porta `set` i no en sabem els interessos.
+ * null si la quota no cobreix els interessos.
+ */
+export function loanTable(l, day) {
+  let [d, left] = l.bal[0], k = 1; const rows = [];
+  while (rows.length < 1500) {
+    const b = l.bal[k], p = nextPay(d, l.day), x = pay(l, left);
+    if (b && (b[0] < p || (b[0] === p && b[1] !== x.left))) { if (b[1] !== left) rows.push({ d: b[0], c: cents(left - b[1]), left: b[1], past: b[0] <= day, set: true }); [d, left] = b; k++; continue; }
+    if (b?.[0] === p) k++;
+    if (left <= 0) { if (!b) break; d = p; continue; }
+    if (!(l.pay > x.i)) return null;
+    rows.push({ d: p, pay: cents(Math.min(l.pay, left + x.i)), i: x.i, c: cents(left - x.left), left: x.left, past: p <= day }); d = p; left = x.left;
+  }
+  return rows;
+}
+/**
  * Patrimoni net dia a dia. h: històric de les inversions; parts: [{ k, name, from, at(d) }], amb els préstecs en negatiu.
  * whole: dia que s'hi va afegir l'última peça gran (la casa, la hipoteca…). Abans, el total no es pot comparar amb el d'ara.
  */

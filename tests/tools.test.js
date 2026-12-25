@@ -50,7 +50,7 @@ test('ingressar, retirar i ajuntar comptes', () => {
   const a = T.moveCash(bal, '2026-07-01', 600); assert.equal(a.length, 3); near(a[2][1], T.balanceAt(bal, '2026-07-01') + 600, .006); assert.equal(a[2][2], r);
   assert.deepEqual(T.moveCash([['2026-01-01', 1000]], '2026-01-01', -200), [['2026-01-01', 800]]);
   assert.equal(T.moveCash(bal, '2026-03-01', 100)[2][1], 1600); assert.equal(T.moveCash(bal, '2025-01-01', 50)[0][1], 1050);
-  assert.deepEqual(T.joinCash([['2026-01-01', 4000]], [['2026-02-01', 600], ['2026-03-01', 700]]), [['2026-01-01', 4000], ['2026-02-01', 4600], ['2026-03-01', 4700]]);
+  assert.deepEqual(T.joinCash([['2026-01-01', 1000]], [['2026-02-01', 300], ['2026-03-01', 400]]), [['2026-01-01', 1000], ['2026-02-01', 1300], ['2026-03-01', 1400]]);
 });
 test('una aportació molt més gran que el que hi havia no fa cap salt de rendiment', () => {
   const g = T.growth([{ d: '2026-01-01', value: 3, flow: 3 }, { d: '2026-01-02', value: 1514, flow: 1504 }, { d: '2026-01-05', value: 1529.14, flow: 0 }]);
@@ -68,14 +68,22 @@ test('arregla els comptes amb interès que havien quedat sense créixer', () => 
   assert.equal(T.mendRate(m), m); const free = { bal: [['2026-12-01', 5000, .02], ['2026-12-22', 5000]] }; assert.equal(T.mendRate(free), free);
 });
 test('un interès nou al préstec no canvia el que ja s\'havia pagat', () => {
-  const l = { bal: [['2026-08-01', 84000]], rate: 2, pay: 400, day: 1 }, n = { ...l, rate: 3.1, bal: [...T.loanPast(l, '2026-12-24'), ['2026-12-24', T.loanAt(l, '2026-12-24')]] };
+  const l = { bal: [['2026-03-01', 120000]], rate: 2, pay: 400, day: 1 }, n = { ...l, rate: 3.1, bal: [...T.loanPast(l, '2026-12-24'), ['2026-12-24', T.loanAt(l, '2026-12-24')]] };
   for (const d of ['2026-08-01', '2026-09-15', '2026-11-01', '2026-12-10', '2026-12-24', '2026-12-31']) assert.equal(T.loanAt(n, d), T.loanAt(l, d));
   assert.ok(T.loanAt(n, '2027-06-01') > T.loanAt(l, '2027-06-01'));
 });
 
 test('ajuntar comptes conserva l\'interès encara que només el tingui el que desapareix', () => {
-  const e = T.netRate(2, 'TAE', true), x = T.joinAccount({ id: 'a', bal: [['2026-12-01', 4000]] }, { id: 'b', rate: 2, how: 'TAE', held: true, bal: [['2026-12-22', 600, e]] });
-  assert.deepEqual(x, { id: 'a', rate: 2, how: 'TAE', held: true, bal: [['2026-12-01', 4000], ['2026-12-22', 4600, e]] });
-  assert.ok(T.balanceAt(x.bal, '2027-12-22') > 4670);
-  assert.equal(T.joinAccount({ id: 'a', rate: 1, bal: [['2026-12-01', 4000, .01]] }, { rate: 2, bal: [['2026-12-22', 600, e]] }).rate, 1);
+  const e = T.netRate(2, 'TAE', true), x = T.joinAccount({ id: 'a', bal: [['2026-12-01', 1000]] }, { id: 'b', rate: 2, how: 'TAE', held: true, bal: [['2026-12-22', 300, e]] });
+  assert.deepEqual(x, { id: 'a', rate: 2, how: 'TAE', held: true, bal: [['2026-12-01', 1000], ['2026-12-22', 1300, e]] });
+  assert.ok(T.balanceAt(x.bal, '2027-12-22') > 1310);
+  assert.equal(T.joinAccount({ id: 'a', rate: 1, bal: [['2026-12-01', 1000, .01]] }, { rate: 2, bal: [['2026-12-22', 300, e]] }).rate, 1);
+});
+
+test('el quadre d\'amortització quadra amb el pla i amb els saldos', () => {
+  const l = { rate: 3, pay: 500, day: 1, bal: [['2026-03-01', 100000]] }, day = '2026-12-25', r = T.loanTable(l, day), p = T.loanPlan(l, day), next = r.filter(x => !x.past);
+  assert.equal(next.length, p.n); near(next.reduce((s, x) => s + x.i, 0), p.interest, .001); near(r.reduce((s, x) => s + x.c, 0), 100000, .001); assert.equal(r.at(-1).left, 0);
+  for (const x of r) { near(x.pay, x.i + x.c, .001); assert.equal(T.loanAt(l, x.d), x.left); }
+  const m = T.loanTable({ ...l, bal: [...l.bal, ['2026-10-15', 90000]] }, day), s = m.filter(x => x.set); assert.equal(s.length, 1); assert.equal(s[0].left, 90000); assert.equal(m.at(-1).left, 0);
+  assert.equal(T.loanTable({ ...l, pay: 100 }, day), null); assert.deepEqual(T.loanTable({ ...l, bal: [['2026-03-01', 0]] }, day), []);
 });

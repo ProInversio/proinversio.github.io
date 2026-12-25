@@ -7,7 +7,7 @@ import { lineChart } from './chart.js';
 import { esc, money, eur0, num, signed, pct, date, dir } from './format.js';
 import { VERSION } from './config.js';
 import { $, $$, sheet, view, today, col, colorOf, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, stamp, seg, show, close, on, changed, erasing, term, say, sinceNote } from './ui.js';
-import { toolList, openTool, goalForm, accountForm, cashSheet, renderAccounts, loanForm, cash, homes, debt } from './toolsui.js';
+import { toolList, openTool, goalForm, accountForm, cashSheet, renderAccounts, loanForm, loanSheet, cash, homes, debt } from './toolsui.js';
 import { readXlsx, parseStatement, matchFund, navBefore, plan, settled } from './statement.js';
 import { newAlerts } from './notify.js';
 import { guard, lockPanel, unlocked } from './lock.js';
@@ -640,7 +640,7 @@ async function refreshAll(force) {
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (b.type === 'submit' && b.form) return;
-  if (d.tool) openTool(d.tool); else if (d.goal) goalForm(d.goal); else if (d.account) accountForm(d.account); else if ('cash' in d) cashSheet(); else if (d.loan) loanForm(d.loan); else if (d.cost) costForm(d.cost); else if (d.pend) pendForm(d.pend); else if ('seen' in d) { view.notes = []; render(); }
+  if (d.tool) openTool(d.tool); else if (d.goal) goalForm(d.goal); else if (d.account) accountForm(d.account); else if ('cash' in d) cashSheet(); else if (d.editloan) loanForm(d.editloan); else if (d.loan) d.loan === '+' ? loanForm('+') : loanSheet(d.loan); else if (d.cost) costForm(d.cost); else if (d.pend) pendForm(d.pend); else if ('seen' in d) { view.notes = []; render(); }
   else if (d.go) { if (d.port) db.ui.port = d.port; save(); go(d.go, d.sec); }
   else if (d.port) { db.ui.port = d.port; save(); render(); }
   else if ('newport' in d) portForm(); else if (d.editport) portForm(d.editport);

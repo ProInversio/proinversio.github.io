@@ -112,3 +112,5 @@ main>.card+.card{margin-top:12px}[id^=sec-]{scroll-margin-top:12px}
 @media(prefers-reduced-motion:reduce){.switch input,.switch input::after{transition:none}}
 .item.total{align-items:baseline;padding:0 0 12px}.item.total h2,.item.total b{font-size:20px;font-weight:700}
 .parts{border-left:3px solid var(--line);padding-left:14px}.parts .item .n,.parts .item .v{font-size:15px}
+summary small{display:block;font-size:14px;font-weight:400;color:var(--ink2)}
+.amort{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;margin-bottom:10px}.amort th,.amort td{padding:8px 0 8px 6px;text-align:right;font-weight:400;border-top:1px solid var(--line)}.amort th:first-child{text-align:left;padding-left:0;white-space:nowrap}.amort thead th{color:var(--ink2);border-top:0}.amort td:last-child{font-weight:600}.amort .done{color:var(--ink2)}

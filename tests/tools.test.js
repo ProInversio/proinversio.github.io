@@ -72,3 +72,10 @@ test('un interès nou al préstec no canvia el que ja s\'havia pagat', () => {
   for (const d of ['2026-08-01', '2026-09-15', '2026-11-01', '2026-12-10', '2026-12-24', '2026-12-31']) assert.equal(T.loanAt(n, d), T.loanAt(l, d));
   assert.ok(T.loanAt(n, '2027-06-01') > T.loanAt(l, '2027-06-01'));
 });
+
+test('ajuntar comptes conserva l\'interès encara que només el tingui el que desapareix', () => {
+  const e = T.netRate(2, 'TAE', true), x = T.joinAccount({ id: 'a', bal: [['2026-12-01', 4000]] }, { id: 'b', rate: 2, how: 'TAE', held: true, bal: [['2026-12-22', 600, e]] });
+  assert.deepEqual(x, { id: 'a', rate: 2, how: 'TAE', held: true, bal: [['2026-12-01', 4000], ['2026-12-22', 4600, e]] });
+  assert.ok(T.balanceAt(x.bal, '2027-12-22') > 4670);
+  assert.equal(T.joinAccount({ id: 'a', rate: 1, bal: [['2026-12-01', 4000, .01]] }, { rate: 2, bal: [['2026-12-22', 600, e]] }).rate, 1);
+});

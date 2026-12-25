@@ -187,7 +187,7 @@ function calendar() {
 /* ---------- Patrimoni i resum de l'any ---------- */
 const KINDS = ['Compte corrent', 'Compte d\'estalvi', 'Dipòsit', 'Efectiu', HOUSE, 'Altres'];
 const about = a => isHome(a) ? `Habitatge · valor del ${date(a.bal.at(-1)[0])}${cache._ipv ? ', al dia amb l\'índex' : ''}` : a.rate ? `${esc(a.kind)} · ${num(a.rate, 2)} % ${a.how}` : `${esc(a.kind)} · saldo del ${date(a.bal.at(-1)[0])}`;
-const accountRow = a => { const i = T.interest(a.bal, today()); return `<li><button class="item" data-account="${esc(a.id)}"><span class="n">${esc(a.name)}</span><span class="r v">${eur(balance(a))}</span><span class="s">${about(a)}</span>${a.rate ? `<span class="r s ${dir(i)}">${sgn(i)}</span>` : ''}</button></li>`; };
+const accountRow = a => { const i = T.interest(a.bal, today()); return `<li><button class="item" data-account="${esc(a.id)}"><span class="n">${esc(a.name)}</span><span class="r v">${eur(balance(a))}</span><span class="s">${about(a)}</span>${a.rate ? i < .005 && a.bal.at(-1)[0] === today() ? '<span class="r s">creix des de demà</span>' : `<span class="r s ${dir(i)}">${sgn(i)}</span>` : ''}</button></li>`; };
 /** Els comptes, a sota dels fons de totes les carteres. */
 const monthYear = d => new Date(d + 'T12:00:00').toLocaleDateString('ca-ES', { month: 'long', year: 'numeric' });
 const loanRow = l => { const p = T.loanPlan(l, today()); return `<li><button class="item" data-loan="${esc(l.id)}"><span class="n">${esc(l.name)}</span><span class="r v">${sgn(-T.loanAt(l, today()))}</span><span class="s">${num(l.rate, 2)} % · ${eur(l.pay)} al mes</span><span class="r s">${p ? p.n ? `fins al ${p.end.slice(0, 4)}` : 'Pagat' : 'No s\'acaba'}</span></button></li>`; };
@@ -253,6 +253,7 @@ export function cashSheet() {
   const l = db.accounts.filter(a => !isHome(a)); if (l.length === 1) return accountForm(l[0].id);
   show('De quin compte?', `<ul class="list">${l.map(accountRow).join('')}</ul>`);
 }
+const sinceRate = a => a.bal[a.bal.findLastIndex(b => b[2]) + 1]?.[0] || a.bal.at(-1)[0];
 export function accountForm(id) {
   const a = db.accounts.find(x => x.id === id) || { name: id === '+home' ? 'Casa' : '', kind: id === '+home' ? HOUSE : KINDS[1], bal: [], how: 'TAE', held: true }, now = a.bal.length ? +balance(a).toFixed(2) : null, got = isHome(a) ? 0 : T.interest(a.bal, today()), tab = !fromWealth(), leave = () => tab ? close() : wealth();
   const own = a.id && !isHome(a), others = own ? db.accounts.filter(x => x.id !== a.id && !isHome(x)) : [];
@@ -268,17 +269,18 @@ export function accountForm(id) {
   };
   $$('[data-join]').forEach(b => b.onclick = () => {
     const to = others.find(x => x.id === b.dataset.join); if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = `Segur? Ajunta'l amb ${to.name}`; return; }
-    const undo = swapIn(db.accounts.filter(x => x.id !== a.id).map(x => x.id === to.id ? { ...x, bal: T.joinCash(x.bal, a.bal) } : x)); toast(`Ajuntat amb ${to.name}`, undo);
+    const undo = swapIn(db.accounts.filter(x => x.id !== a.id).map(x => x.id === to.id ? { ...x, ...T.joinAccount(x, a) } : x)); toast(`Ajuntat amb ${to.name}`, undo);
   });
   const rate = F => { const r = F.rate.value.trim() ? parseNum(F.rate.value) : 0; return r >= 0 && r < 30 ? r : NaN; };
-  const info = () => { const F = $('#af').elements, r = rate(F), v = parseEur(F.v.value), e = r > 0 ? T.netRate(r, F.how.value, F.held.checked) : 0; const home = F.kind.value === HOUSE; for (const x of ['rate', 'how', 'held']) F[x].closest('label').hidden = home; $('#ai').textContent = home ? 'Posa-hi el valor i de quan és. Es mourà amb l\'índex de preus de l\'habitatge de segona mà a Catalunya (INE), que surt cada trimestre. És una mitjana: no sap com és casa teva.' : e && v > 0 ? `Uns ${eur(v * e)} l'any${F.held.checked ? ', ja sense la retenció' : ''}. ${F.how.value === 'TIN' ? 'Es compta com si els cobressis cada mes. ' : ''}El saldo creix una mica cada dia, encara que el banc pagui de cop.` : 'Si no té interès, deixa-ho en blanc.'; };
+  const info = () => { const F = $('#af').elements, r = rate(F), v = parseEur(F.v.value), e = r > 0 ? T.netRate(r, F.how.value, F.held.checked) : 0; const home = F.kind.value === HOUSE; for (const x of ['rate', 'how', 'held']) F[x].closest('label').hidden = home; $('#ai').textContent = home ? 'Posa-hi el valor i de quan és. Es mourà amb l\'índex de preus de l\'habitatge de segona mà a Catalunya (INE), que surt cada trimestre. És una mitjana: no sap com és casa teva.' : e && v > 0 ? `Uns ${eur(v * e)} l'any${F.held.checked ? ', ja sense la retenció' : ''}. ${F.how.value === 'TIN' ? 'Es compta com si els cobressis cada mes. ' : ''}${a.id && !a.rate && F.d.value === today() && v === now ? `Compta des del ${date(sinceRate(a))}, quan vas posar el saldo; si és des d'un altre dia, canvia la data. ` : ''}El saldo creix una mica cada dia, encara que el banc pagui de cop.` : 'Si no té interès, deixa-ho en blanc.'; };
   $('#af').oninput = info; info();
   $$('[data-rmbal]').forEach(b => b.onclick = () => { db.accounts = db.accounts.map(x => x.id === a.id ? { ...x, bal: x.bal.filter(y => y[0] !== b.dataset.rmbal) } : x); save(); on.render(); accountForm(a.id); toast('Saldo tret', () => { db.accounts = db.accounts.map(x => x.id === a.id ? a : x); save(); on.render(); if (sheet.open) accountForm(a.id); }); });
   $('#af').onsubmit = e => { e.preventDefault(); const F = e.target.elements, v = parseEur(F.v.value); if (isNaN(v)) return say('El saldo no és un número vàlid.'); const r = F.kind.value === HOUSE ? 0 : rate(F); if (isNaN(r)) return say('L\'interès ha de ser un percentatge entre 0 i 30.');
     const same = a.id && F.d.value === today() && v === now && (F.kind.value === HOUSE) === isHome(a) && r === (a.rate || 0) && (!r || F.how.value === a.how && F.held.checked === (a.held !== false));
     // Un interès nou val des d'aquell dia, també per als saldos posteriors que ja hi havia.
+    const first = r && a.id && !isHome(a) && !a.rate && F.d.value === today() && v === now;
     const e2 = r ? [T.netRate(r, F.how.value, F.held.checked)] : [], changed = r !== (a.rate || 0) || (r && (F.how.value !== a.how || F.held.checked !== (a.held !== false)));
-    const o = { id: a.id || uid(), name: F.name.value.trim(), kind: F.kind.value, bal: same ? a.bal : [...a.bal.filter(b => b[0] !== F.d.value).map(b => changed && b[0] > F.d.value ? [b[0], b[1], ...e2] : b), [F.d.value, v, ...e2]].sort((x, z) => x[0] < z[0] ? -1 : 1), ...(r && { rate: r, how: F.how.value, held: F.held.checked }) }; db.accounts = a.id ? db.accounts.map(x => x.id === o.id ? o : x) : [...db.accounts, o]; save(); on.render(); leave(); toast('Desat'); if (isHome(o)) loadHousing().then(() => { on.render(); }); };
+    const o = { id: a.id || uid(), name: F.name.value.trim(), kind: F.kind.value, bal: same ? a.bal : first ? T.mendRate({ ...a, rate: r, how: F.how.value, held: F.held.checked }).bal : [...a.bal.filter(b => b[0] !== F.d.value).map(b => changed && b[0] > F.d.value ? [b[0], b[1], ...e2] : b), [F.d.value, v, ...e2]].sort((x, z) => x[0] < z[0] ? -1 : 1), ...(r && { rate: r, how: F.how.value, held: F.held.checked }) }; db.accounts = a.id ? db.accounts.map(x => x.id === o.id ? o : x) : [...db.accounts, o]; save(); on.render(); leave(); toast('Desat'); if (isHome(o)) loadHousing().then(() => { on.render(); }); };
   if (a.id) $('#ad').onclick = e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = 'Segur? Esborra'; return; } const undo = erasing(() => { db.accounts = db.accounts.filter(x => x.id !== a.id); save(); }, () => { if (sheet.open) wealth(); }); on.render(); leave(); toast('Compte esborrat', undo); };
 }
 function wrapped() {

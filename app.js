@@ -11,7 +11,7 @@ import { toolList, openTool, goalForm, accountForm, cashSheet, renderAccounts, l
 import { readXlsx, parseStatement, matchFund, navBefore, plan, settled } from './statement.js';
 import { newAlerts } from './notify.js';
 import { guard, lockPanel, unlocked } from './lock.js';
-import { readShot, shotRows, loanAt, mendRate } from './tools.js';
+import { readShot, shotRows, loanAt, balanceAt, mendRate } from './tools.js';
 
 const main = $('#main'), loanLeft = l => loanAt(l, today());
 const watched = () => Object.keys(db.funds).filter(f => db.funds[f].watch);
@@ -52,6 +52,8 @@ function stale(S) {
 }
 const notes = () => view.notes.length ? `<div class="warn row"><span>${view.notes.map(esc).join('<br>')}</span><button class="btn" data-seen>Entesos</button></div>` : '';
 /** Inici: tot el que tens d'un cop d'ull. Cada fila obre el seu apartat. */
+/** El que creix l'estalvi cada dia amb els interessos posats, en euros. */
+const perDay = () => db.accounts.filter(a => a.kind !== HOUSE).reduce((s, a) => s + balanceAt(a.bal, addDays(today(), 1)) - balanceAt(a.bal, today()), 0);
 function renderHome() {
   const S = summary(db.txs, today()), home = homes(), owe = debt(), saved = cash(), w = watched(), extra = db.accounts.length + db.loans.length > 0;
   if (!db.ports.length && !extra && !w.length) { main.innerHTML = START; return; }
@@ -60,10 +62,10 @@ function renderHome() {
   main.innerHTML = `${notes()}${stale(S)}
   ${needsBackup(Date.now()) ? `<div class="warn"><b>${db.ui.saved ? 'Fa més de 30 dies que no deses cap còpia' : 'Encara no has desat cap còpia'}.</b> Les dades només són en aquest dispositiu: si s'esborren, es perden.<div class="acts"><button class="btn p" data-backup>Desa una còpia</button><button class="btn" data-later>Més tard</button></div></div>` : ''}
   <section class="hero"><div><div class="k">${owe ? 'Patrimoni net' : extra ? 'Patrimoni total' : 'Valor actual'}</div><div class="big">${eur(S.value + saved + home - owe)}</div>${S.prev ? `<p class="sum"><b class="${dir(S.day)}">${sgn(S.day)}</b> l'últim dia</p>` : ''}</div></section>
-  <section class="card"><div class="row"><h2>Inversions</h2>${db.ports.length > 1 ? `<b>${eur(S.value)}</b>` : ''}</div>${db.ports.length > 1 && S.prev ? `<div class="item day"><span class="s">Últim dia</span><span class="r s ${dir(S.day)}">${sgn(S.day)} · ${pct(S.day / S.prev)}</span></div>` : ''}${db.ports.length ? `<ul class="list">${db.ports.map(p => { const x = summary(db.txs.filter(t => t.p === p.id), today()), n = opened(x).length;
+  <section class="card">${db.ports.length > 1 ? `<div class="item total"><h2>Total d'inversions</h2><b class="r">${eur(S.value)}</b><span class="s">Suma de les ${db.ports.length} carteres</span><span class="r s ${dir(S.day)}">${S.prev ? `${sgn(S.day)} · ${pct(S.day / S.prev)}` : ''}</span></div>` : '<h2>Inversions</h2>'}${db.ports.length ? `<ul class="list ${db.ports.length > 1 ? 'parts' : ''}">${db.ports.map(p => { const x = summary(db.txs.filter(t => t.p === p.id), today()), n = opened(x).length;
     return `<li><button class="item" data-go="inv" data-port="${esc(p.id)}"><span class="n">${esc(p.name)}</span><span class="r v">${eur(x.value)}</span>
       ${x.prev ? `<span class="s">Últim dia</span><span class="r s ${dir(x.day)}">${sgn(x.day)} · ${pct(x.day / x.prev)}</span>` : ''}${db.pend.some(o => o.p === p.id) ? `<span class="s">Compres en curs</span><span class="r s">${eur(pendSum(db.pend.filter(o => o.p === p.id)))}</span>` : ''}${x.cost ? `<span class="s">Guany total</span><span class="r s ${dir(x.gain)}">${sgn(x.gain)} · ${pct(x.gain / x.cost)}</span>` : `<span class="s">${n ? '' : 'Encara buida'}</span>`}</button></li>`; }).join('')}</ul>` : '<div class="acts"><button class="btn" data-newport>Crea una cartera</button></div>'}</section>
-  <section class="card"><h2>Comptes, casa i préstecs</h2>${extra ? `<ul class="list">${db.accounts.some(a => a.kind !== HOUSE) ? row('data-go="acc" data-sec="savings"', 'Estalvi', 'Comptes i dipòsits', eur(saved)) : ''}${home ? row('data-go="acc" data-sec="home"', 'Casa', 'Segons l\'índex de preus', eur(home)) : ''}${db.loans.length ? row('data-go="acc" data-sec="loans"', 'Préstecs', `${eur(live.reduce((s, l) => s + l.pay, 0))} al mes`, sgn(-owe)) : ''}
+  <section class="card"><h2>Comptes, casa i préstecs</h2>${extra ? `<ul class="list">${db.accounts.some(a => a.kind !== HOUSE) ? row('data-go="acc" data-sec="savings"', 'Estalvi', perDay() > .005 ? 'Interessos' : 'Sense interès posat', eur(saved), perDay() > .005 ? `${sgn(perDay())} al dia` : '', 'up') : ''}${home ? row('data-go="acc" data-sec="home"', 'Casa', 'Segons l\'índex de preus', eur(home)) : ''}${db.loans.length ? row('data-go="acc" data-sec="loans"', 'Préstecs', `${eur(live.reduce((s, l) => s + l.pay, 0))} al mes`, sgn(-owe)) : ''}
     ${row('data-tool="wealth"', 'Evolució del patrimoni', 'Gràfic i repartiment', '')}</ul>` : '<p class="note">Afegeix-hi l\'estalvi, la casa o la hipoteca i aquí dalt veuràs el patrimoni sencer.</p><div class="acts"><button class="btn" data-go="acc">Afegeix-los</button></div>'}</section>
   ${w.length ? `<section class="card"><h2>Seguiment</h2><ul class="list">${w.slice(0, 4).map(f => { const c = change(f, 1), l = prices(f).at(-1); return row(`data-fund="${esc(f)}"`, fund(f).name, 'Últim dia', l ? `${num(l[1], 4, 2)} ${esc(fund(f).ccy)}` : '–', pct(c), dir(c)); }).join('')}</ul>${w.length > 4 ? `<div class="acts" style="margin-top:10px"><button class="btn" data-go="inv" data-port="watch">Mostra els ${w.length}</button></div>` : ''}</section>` : ''}`;
 }

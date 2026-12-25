@@ -21,6 +21,12 @@ export function moveCash(bal, day, amount) {
 }
 /** Passa a un compte els diners que s'han anat posant en un altre. */
 export const joinCash = (into, from) => from.reduce((bal, b, i) => moveCash(bal, b[0], b[1] - balanceAt(from.slice(0, i), b[0])), into);
+/** Ajunta `from` dins d'`into`. Si només `from` tenia interès, el compte resultant el conserva des d'aquell dia. */
+export function joinAccount(into, from) {
+  const bal = joinCash(into.bal, from.bal); if (into.rate || !from.rate) return { ...into, bal };
+  const { rate, how, held } = from, d = from.bal.find(b => b[2])?.[0] || from.bal[0][0], e = netRate(rate, how, held !== false);
+  return { ...into, rate, how, held, bal: bal.map(b => b[0] >= d ? [b[0], b[1], e] : b) };
+}
 /** Valor d'un habitatge: el que vas posar, mogut amb l'índex de preus ([final de trimestre, índex]) des d'aquell trimestre. */
 export function houseAt(bal, idx, d) {
   const b = at(bal, d); if (!b) return 0; if (!idx?.length) return b[1];

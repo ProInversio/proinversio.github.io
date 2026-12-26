@@ -132,3 +132,14 @@ body{padding:0 32px 40px 252px}
 dialog{width:min(680px,100%)}
 #toast{bottom:32px;left:calc(50% + 110px)}
 }
+
+/* Gràfic ampliat */
+.chart .more{position:absolute;right:0;bottom:-10px;color:var(--ink2);align-items:end;padding-bottom:9px}.chart .more svg{width:18px;height:18px}
+@media(hover:hover){.chart .more:hover{background:none;color:var(--ink)}}
+#big{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;border-radius:0;overflow:hidden;overscroll-behavior:none}
+#big .page{width:100vw;height:100dvh;display:flex;flex-direction:column;padding:max(8px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+#big .row{flex-wrap:nowrap}#big h2{flex:1;min-width:0;margin:0;font-size:17px}
+#big .plot{flex:1;min-height:0;margin:8px 0 0;touch-action:none;user-select:none;-webkit-user-select:none}#big .plot svg{height:100%}
+#big .legend{margin-top:2px;gap:4px 14px;font-size:13px;max-height:124px;overflow:auto}#big .legend[hidden]{display:none}
+#big .tools{flex-wrap:wrap;gap:0 12px}#big .when{color:var(--ink2);font-size:14px}#big .zs{display:flex;align-items:center;margin-left:auto}
+#big.turned .page{width:100dvh;height:100vw;transform-origin:0 0;transform:translateX(100vw) rotate(90deg)}

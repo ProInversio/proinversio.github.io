@@ -1,4 +1,5 @@
 // Peces compartides per totes les pantalles.
+import { goBack } from './big.js';
 import { iso, addDays } from './core.js';
 import { db, cache, save, keep } from './store.js';
 import { fund, prices, since } from './calc.js';
@@ -51,7 +52,7 @@ if (H.state) H.replaceState(null, '');
 sheet.addEventListener('close', () => document.body.append(tst));
 sheet.addEventListener('close', () => setTimeout(() => { if (!sheet.open && H.state?.sheet && !leaving) { leaving = true; H.back(); } }, 50));
 sheet.addEventListener('cancel', e => { const b = upper(); if (b && e.target === sheet) { e.preventDefault(); b.click(); } });
-addEventListener('popstate', () => { if (leaving) { leaving = false; if (sheet.open) mark(); return; } if (!sheet.open) return on.back(); const b = upper(); if (b) { mark(); b.click(); } else close(); });
+addEventListener('popstate', () => { if (goBack()) return; if (leaving) { leaving = false; if (sheet.open) mark(); return; } if (!sheet.open) return on.back(); const b = upper(); if (b) { mark(); b.click(); } else close(); });
 export const on = { render: null, update: null, back: null };
 export function changed(msg, undo) { save(); close(); on.render(); if (msg) toast(msg, undo); }
 /** Fa un canvi que esborra coses i en retorna la manera de recuperar-les. */

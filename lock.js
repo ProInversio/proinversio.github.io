@@ -1,5 +1,6 @@
 // Bloqueig de pantalla amb l'empremta del dispositiu. Amaga l'app; les dades no es xifren.
 import { $, sheet, toast } from './ui.js';
+import { closeBig } from './big.js';
 import { MIRROR } from './store.js';
 const K = 'proinvest:lock', rnd = n => crypto.getRandomValues(new Uint8Array(n));
 const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))), un = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -17,7 +18,7 @@ let open = null, waiting = [];
 export const unlocked = () => open ? new Promise(r => waiting.push(r)) : Promise.resolve();
 /** Tapa l'app fins que es desbloqueja. */
 export function guard() {
-  if (!locked() || open) return; sheet.close();
+  if (!locked() || open) return; closeBig(); sheet.close();
   open = document.createElement('div'); open.id = 'lock'; open.innerHTML = `<h1>ProInversió</h1><button class="btn p" id="lo">Desbloqueja</button><p class="note" id="lm" role="alert"></p><button class="btn" id="lw">No puc desbloquejar-la</button>`;
   document.body.append(open); document.body.classList.add('locked');
   const go = async () => { try { await check(); open.remove(); open = null; document.body.classList.remove('locked'); waiting.splice(0).forEach(r => r()); } catch { const m = $('#lm'); if (m) m.textContent = 'No s\'ha pogut comprovar. Torna-ho a provar.'; } };

@@ -29,3 +29,9 @@ test('CSV de Revolut', () => {
   const C = parseBroker('Symbol,Type,Quantity,Price,Value,Fees,Date\nBTC,Buy,0.01,"€50,000.00",€500.00,€5.00,"Sep 5, 2026, 10:00:00 AM"\n'); assert.deepEqual([C.ops[0].symbol, C.ops[0].d, C.ops[0].eur, C.ops[0].fee], ['BTC-EUR', '2026-09-05', 500, 5]);
 });
 test('codi QR amb els tres quadrats de posició', () => { const m = qr('https://example.com/#sync=' + 'x'.repeat(60)), n = m.length; assert.equal(n % 4, 1); for (const [y, x] of [[0, 0], [0, n - 7], [n - 7, 0]]) { assert.ok(m[y][x] && m[y + 3][x + 3] && !m[y + 1][x + 1]); } });
+
+test('ampliar un gràfic no surt mai de les dates que hi ha', async () => {
+  globalThis.window ??= { history: {} }; const { zoom, fit } = await import('../big.js');
+  assert.deepEqual(zoom(0, 100, .5, .5, 0, 100, 10), [25, 75]); assert.deepEqual(zoom(0, 100, .5, 1, 0, 100, 10), [50, 100]); assert.deepEqual(zoom(80, 100, 4, .9, 0, 100, 10), [20, 100]);
+  assert.deepEqual(zoom(40, 50, .1, .5, 0, 100, 10), [40, 50]); assert.deepEqual(zoom(40, 60, 99, .2, 0, 100, 10), [0, 100]); assert.deepEqual(fit(90, 110, 0, 100, 10), [80, 100]); assert.deepEqual(fit(-20, 10, 0, 100, 10), [0, 30]);
+});

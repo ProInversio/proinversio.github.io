@@ -9,3 +9,7 @@ export const signed = v => (v > 0 ? '+' : '') + money(v);
 export const pct = v => v == null || !isFinite(v) ? '–' : nf({ style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' })(v);
 export const date = (d, o = { day: 'numeric', month: 'short', ...(+d.slice(0, 4) !== new Date().getFullYear() && { year: 'numeric' }) }) => kept(Intl.DateTimeFormat, o).format(new Date(d + 'T12:00:00'));
 export const dir = v => v > .00001 ? 'up' : v < -.00001 ? 'down' : '';
+
+/** «el 5 de maig» i «l'1 de maig»; «del 5 de maig» i «de l'1 de maig». */
+export const theDay = (...a) => `el ${date(...a)}`.replace(/^el 1(?= )/, 'l\'1');
+export const ofDay = (...a) => `del ${date(...a)}`.replace(/^del 1(?= )/, 'de l\'1');

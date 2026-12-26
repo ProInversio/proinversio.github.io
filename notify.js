@@ -3,7 +3,7 @@ import { db, cache, mirrorGet, mirrorPut } from './store.js';
 import { summary, gained, fund } from './calc.js';
 import { alerts } from './tools.js';
 import { addDays } from './core.js';
-import { money, signed, pct, date, num } from './format.js';
+import { money, signed, pct, date, num, theDay, ofDay } from './format.js';
 
 /** Alertes noves des de l'última comprovació (de l'app o de l'avís). */
 export async function newAlerts() {
@@ -11,12 +11,17 @@ export async function newAlerts() {
   await mirrorPut('seen', next);
   return out.map(a => { const n = fund(a.id).name, c = fund(a.id).ccy;
     return a.k === 'above' ? `${n} ha passat de ${num(a.lim)} ${c}: ara val ${num(a.v)}` : a.k === 'below' ? `${n} ha baixat de ${num(a.lim)} ${c}: ara val ${num(a.v)}`
-      : a.k === 'drop' ? `${n} ha caigut un ${pct(-a.v).replace('+', '')}` : `${n} és al valor més alt des del ${date(a.since)}`; });
+      : a.k === 'drop' ? `${n} ha caigut un ${pct(-a.v).replace('+', '')}` : `${n} és al valor més alt des ${ofDay(a.since)}`; });
 }
 export function reminders(day) {
   // El cap de setmana no hi ha avís diari: el que hi tocava es recorda dilluns.
   const days = new Date(day + 'T12:00:00Z').getUTCDay() === 1 ? [addDays(day, -2), addDays(day, -1), day] : [day], when = d => d === day ? 'Avui toca' : `${date(d, { weekday: 'long' }).replace(/^./, c => c.toUpperCase())} tocava`;
   return days.flatMap(d => db.rules.filter(r => r.remind && r.day === +d.slice(8) && r.from <= d).map(r => `${when(d)} aportar${db.ui.hide ? '' : ' ' + money(r.eur)}${r.f === '*' ? '' : ` a ${fund(r.f).name}`}`));
+}
+/** Dipòsits que vencen avui o d'aquí una setmana. */
+export function maturities(day) {
+  const days = new Date(day + 'T12:00:00Z').getUTCDay() === 1 ? [addDays(day, -2), addDays(day, -1), day] : [day];
+  return db.accounts.filter(a => a.end).flatMap(a => days.includes(a.end) ? [`${a.name} ${a.end === day ? 'venç avui' : 'ja ha vençut'}`] : days.includes(addDays(a.end, -7)) ? [`${a.name} venç ${theDay(a.end, { day: 'numeric', month: 'long' })}`] : []);
 }
 /** Títol i text de l'avís segons el dia i la freqüència triada. */
 export async function compose(day) {
@@ -26,10 +31,10 @@ export async function compose(day) {
   // Els festius no surten valors: no es torna a anunciar el guany que ja es va dir un altre dia.
   const told = await mirrorGet('told'), old = d && told?.d === d && told.day < day; if (d && !old) await mirrorPut('told', { d, day });
   if (freq.includes('d') && wd % 6 && S.prev) title = old ? 'Avui no hi ha valors nous' : `${db.ui.hide ? 'Últim dia: ' : ''}${amount(S.day, S.day / S.prev)}`;
-  if (S.value) lines.push(`${db.ui.hide ? `Guany total ${pct(S.gain / S.cost)}` : `Total ${money(S.value)}, guany ${signed(S.gain)}`}.${d ? ` Valors del ${date(d)}`.replace(/\.?$/, '.') : ''}`);
+  if (S.value) lines.push(`${db.ui.hide ? `Guany total ${pct(S.gain / S.cost)}` : `Total ${money(S.value)}, guany ${signed(S.gain)}`}.${d ? ` Valors ${ofDay(d)}`.replace(/\.?$/, '.') : ''}`);
   const period = (name, from) => { const g = gained(db.txs, from, day); if (!g?.base) return; const s = `${name}: ${amount(g.gain, g.gain / g.base)}`; if (title === 'ProInversió' || old && title.startsWith('Avui no')) title = s; else lines.unshift(s + '.'); };
   if (freq.includes('m') && day.endsWith('-01')) period('Últim mes', addDays(addDays(day, -1).slice(0, 8) + '01', -1));
   if (freq.includes('w') && wd === 1) period('Última setmana', addDays(day, -7));
-  lines.unshift(...reminders(day).map(x => x + '.'), ...(await newAlerts()).map(x => x + '.'));
+  lines.unshift(...maturities(day).map(x => x + '.'), ...reminders(day).map(x => x + '.'), ...(await newAlerts()).map(x => x + '.'));
   return { title, body: lines.join('\n') || 'Obre l\'app per veure el balanç d\'avui.' };
 }

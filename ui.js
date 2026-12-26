@@ -2,13 +2,14 @@
 import { iso, addDays } from './core.js';
 import { db, cache, save, keep } from './store.js';
 import { fund, prices, since } from './calc.js';
-import { esc, money, signed, date, num } from './format.js';
+import { esc, money, signed, date, num, ofDay } from './format.js';
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const sheet = $('#sheet');
 export const view = { page: 'home', tab: 'fons', range: 'Max', mode: 'gain', busy: false, failed: [], notes: [], q: '', year: '', type: '' };
 export const today = () => iso(new Date());
 export const col = i => i >= 0 && i < 8 ? `var(--f${i + 1})` : 'var(--other)';
 export const colorOf = id => col(Object.keys(db.funds).indexOf(id));
+export const plain = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const secret = h => db.ui.hide ? '•••• €' : h;
 export const eur = v => secret(money(v)), sgn = v => secret(signed(v));
 /** Participacions: amb el preu al costat permetrien calcular l'import. */
@@ -21,7 +22,7 @@ export const cut = (pts, r) => { const from = addDays(today(), -Math.min(RANGES[
 export function sinceNote(txs) {
   const d = since(txs); if (!d) return '';
   const late = new Set(txs.filter(t => t.open === 'saldo').map(t => t.p)), some = txs.some(t => !late.has(t.p));
-  return some ? ` ${db.ports.filter(p => late.has(p.id)).map(p => p.name).join(' i ')}: es compta des del ${date(d)}, quan comencen les seves dades.` : ` Des del ${date(d)}, quan comencen les dades.`;
+  return some ? ` ${db.ports.filter(p => late.has(p.id)).map(p => p.name).join(' i ')}: es compta des ${ofDay(d)}, quan comencen les seves dades.` : ` Des ${ofDay(d)}, quan comencen les dades.`;
 }
 export const pensions = () => new Set(db.ports.filter(p => p.pension).map(p => p.id));
 const tst = $('#toast');
@@ -32,14 +33,14 @@ export function toast(m, undo) {
 }
 export function stamp(f, d) {
   const at = cache[f]?.at, c = at && new Date(at).toLocaleString('ca-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), market = cache[f]?.p?.at(-1)?.[0] === d;
-  return d ? `Valor del ${date(d)}${market ? '' : ' (manual)'}${c ? ` · consultat ${c}` : ''}` : 'Sense valor';
+  return d ? `Valor ${ofDay(d)}${market ? '' : ' (manual)'}${c ? ` · consultat ${c}` : ''}` : 'Sense valor';
 }
 export const seg = (opts, cur, act, label) => `<div class="seg" role="group" aria-label="${label}">${opts.map(([k, t]) => `<button type="button" data-${act}="${k}" aria-pressed="${k === cur}">${t}</button>`).join('')}</div>`;
 export const legend = rows => `<div class="legend">${rows.map(([n, c]) => `<span><i style="background:${c}"></i>${esc(n)}</span>`).join('')}</div>`;
 export const say = m => { const x = $('.err', sheet); x.hidden = false; x.textContent = m; };
 
 export function show(title, html, back) {
-  sheet.innerHTML = `<div class="in"><div class="row">${back ? `<button class="ico" data-up ${back.startsWith('loan:') ? `data-loan="${esc(back.slice(5))}"` : `data-tool="${back}"`} aria-label="Enrere"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>` : ''}<h2>${esc(title)}</h2><button class="ico" data-close aria-label="Tanca"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>${html}</div>`;
+  sheet.innerHTML = `<div class="in"><div class="row">${back ? `<button class="ico" data-up ${back.startsWith('loan:') ? `data-loan="${esc(back.slice(5))}"` : back.startsWith('acc:') ? `data-account="${esc(back.slice(4))}"` : `data-tool="${back}"`} aria-label="Enrere"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>` : ''}<h2>${esc(title)}</h2><button class="ico" data-close aria-label="Tanca"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>${html}</div>`;
   if (!sheet.open) { sheet.showModal(); mark(); } sheet.scrollTop = 0; if (tst.className) sheet.append(tst);
 }
 export const close = () => sheet.close();

@@ -118,6 +118,8 @@ export async function handle(url) {
   if (url.pathname === '/prices') {
     const symbol = (q.get('symbol') || '').toUpperCase(), isin = (q.get('isin') || '').toUpperCase();
     if (!/^[0-9A-Z.\-^=]{0,20}$/.test(symbol) || !/^([A-Z]{2}[0-9A-Z]{9}\d)?$/.test(isin) || !(symbol || isin)) return [400, { error: 'Codi no vàlid' }];
+    // Or físic: preu d'un gram en dòlars, a partir del de l'unça.
+    if (symbol === 'XAU-G') { const r = await yahooChart('GC=F', from); return [200, { ...r, name: 'Or (gram)', prices: r.prices.map(([d, v]) => [d, +(v / 31.1034768).toFixed(6)]) }]; }
     const errors = [], safe = p => p.catch(e => { errors.push(e.message); return null; });
     if (isin) { const r = await safe(ft(isin, from)); if (r) return [200, r]; }
     const [y, f] = await Promise.all([safe(yahoo(symbol, isin, from)), isin ? null : safe(ft(symbol, from))]);

@@ -5,27 +5,63 @@ const dayNum = d => Date.parse(d) / 864e5;
 /** Creixement anual net d'un compte a interès fix. TIN: es cobra cada mes. Amb retenció, cada pagament entra amb un 19 % menys. */
 export const WITHHELD = .19;
 export function netRate(pc, how, held) { const r = pc / 100, m = how === 'TIN' ? r / 12 : (1 + r) ** (1 / 12) - 1; return (1 + m * (held ? 1 - WITHHELD : 1)) ** 12 - 1; }
-const grown = ([d, v, e], to) => v * (1 + (e || 0)) ** (Math.max(0, Date.parse(to) - Date.parse(d)) / 864e5 / 365);
+/** Un saldo és [data, import, creixement anual, sostre, creixement del que passa del sostre]. */
+const grown = ([d, v, e, cap, e2], to) => {
+  let n = Math.max(0, Math.round((Date.parse(to) - Date.parse(d)) / 864e5)); if (!(cap >= 0) || cap == null || !e) return v * (1 + (e || 0)) ** (n / 365);
+  for (; n > 0; n -= 30) { const y = Math.min(30, n) / 365; v += Math.min(v, cap) * ((1 + e) ** y - 1) + Math.max(0, v - cap) * ((1 + (e2 || 0)) ** y - 1); } return v;
+};
+/** El que es desa a cada saldo per saber com creix: [] si no té interès. */
+export const growth4 = ({ rate, how, held, cap, rest }) => rate > 0 ? [netRate(rate, how, held !== false), ...(cap > 0 ? [cap, rest > 0 ? netRate(rest, how, held !== false) : 0] : [])] : [];
+/** Interessos que donaria un any el saldo que hi ha un dia. */
+export function yearly(bal, d) { const b = at(bal, d); if (!b?.[2]) return 0; const v = grown(b, d); return grown([d, v, ...b.slice(2)], addDays(d, 365)) - v; }
+/**
+ * Aplica el que ja ha vençut: un interès nou a partir d'una data (`next`: { d, rate }) o un dipòsit que s'acaba (`end`).
+ * Torna el mateix compte si no hi ha res a fer.
+ */
+export function rollAccount(a, day) {
+  const turn = (x, d, g) => { const v = cents(balanceAt(x.bal, d)); return [...x.bal.filter(b => b[0] < d), [d, v, ...g], ...x.bal.filter(b => b[0] > d).map(b => [b[0], b[1], ...g])]; };
+  if (a.next && a.next.d <= day && a.next.d >= a.bal[0][0]) { const { next, cap, rest, ...o } = a, n = { ...o, rate: next.rate }; if (!next.rate) delete n.rate; a = { ...n, bal: turn(a, next.d, growth4(n)) }; }
+  if (a.end && a.end <= day && a.rate && a.end >= a.bal[0][0]) { const { rate, end, next, cap, rest, ...o } = a; a = { ...o, ended: end, was: rate, bal: turn(a, end, []) }; }
+  return a;
+}
+/**
+ * Què ha passat en un compte: ingressos, retirades i interessos de cada mes, del més nou al més vell.
+ * paid: interessos que el banc ha pagat de debò, [[data, cobrat, previst]].
+ */
+export function accountLog(bal, day, paid = []) {
+  const out = [], put = (d, k, v) => { if (Math.abs(v) >= .005) out.push({ d, k, v: cents(v) }); }; put(bal[0][0], 'start', bal[0][1]);
+  const fixed = Object.fromEntries(paid.map(([d, got, thought]) => [d, got - thought])), months = {};
+  bal.forEach((b, i) => {
+    if (b[0] > day) return; if (i) put(b[0], 'move', b[1] - grown(bal[i - 1], b[0]) - (fixed[b[0]] || 0));
+    const end = bal[i + 1]?.[0] <= day ? bal[i + 1][0] : day; let v = b[1];
+    for (let d = b[0]; d < end;) { const last = addDays(`${d.slice(0, 8)}01`, 31).slice(0, 8) + '01', to = last < end ? last : end, w = grown(b, to); months[d.slice(0, 7)] = (months[d.slice(0, 7)] || 0) + w - v; v = w; d = to; }
+  });
+  for (const m in months) put(m === day.slice(0, 7) ? day : addDays(addDays(m + '-01', 31).slice(0, 8) + '01', -1), 'interest', months[m]);
+  for (const d in fixed) put(d, 'fix', fixed[d]);
+  return out.filter(x => Math.abs(x.v) >= .01).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0);
+}
+/** Interessos previstos des de l'últim cobrament (o des del principi) fins a un dia. */
+export const accrued = (bal, from, day) => interest(bal, day) - (from ? interest(bal, from) : 0);
 /** Saldo d'un compte un dia: l'últim que vas posar ([data, import, creixement anual]) més els interessos des de llavors. */
 export function balanceAt(bal, d) { const b = at(bal, d); return b ? grown(b, d) : 0; }
 /** Fins a la versió 25, posar l'interès amb una data anterior deixava els saldos posteriors sense créixer. Torna el compte arreglat, o el mateix si estava bé. */
 export function mendRate(a) {
   if (!(a.rate > 0) || a.bal.at(-1)?.[2]) return a;
-  const e = netRate(a.rate, a.how, a.held !== false), last = a.bal.findLastIndex(b => b[2]);
-  return { ...a, bal: a.bal.map((b, i) => i > last ? [b[0], b[1], e] : b) };
+  const e = growth4(a), last = a.bal.findLastIndex(b => b[2]);
+  return { ...a, bal: a.bal.map((b, i) => i > last ? [b[0], b[1], ...e] : b) };
 }
 /** Suma (o resta) un import un dia concret i arrossega el canvi als saldos posteriors. */
 export function moveCash(bal, day, amount) {
-  const d = day < bal[0][0] ? bal[0][0] : day, r = at(bal, d)[2], cents = v => Math.round(v * 100) / 100;
-  return [...bal.filter(b => b[0] < d), [d, cents(balanceAt(bal, d) + amount), ...(r ? [r] : [])], ...bal.filter(b => b[0] > d).map(([x, v, ...e]) => [x, cents(v + amount), ...e])];
+  const d = day < bal[0][0] ? bal[0][0] : day, r = at(bal, d).slice(2);
+  return [...bal.filter(b => b[0] < d), [d, cents(balanceAt(bal, d) + amount), ...r], ...bal.filter(b => b[0] > d).map(([x, v, ...e]) => [x, cents(v + amount), ...e])];
 }
 /** Passa a un compte els diners que s'han anat posant en un altre. */
 export const joinCash = (into, from) => from.reduce((bal, b, i) => moveCash(bal, b[0], b[1] - balanceAt(from.slice(0, i), b[0])), into);
 /** Ajunta `from` dins d'`into`. Si només `from` tenia interès, el compte resultant el conserva des d'aquell dia. */
 export function joinAccount(into, from) {
   const bal = joinCash(into.bal, from.bal); if (into.rate || !from.rate) return { ...into, bal };
-  const { rate, how, held } = from, d = from.bal.find(b => b[2])?.[0] || from.bal[0][0], e = netRate(rate, how, held !== false);
-  return { ...into, rate, how, held, bal: bal.map(b => b[0] >= d ? [b[0], b[1], e] : b) };
+  const { rate, how, held, cap, rest } = from, d = from.bal.find(b => b[2])?.[0] || from.bal[0][0], e = growth4(from);
+  return { ...into, rate, how, held, ...(cap && { cap, rest }), bal: bal.map(b => b[0] >= d ? [b[0], b[1], ...e] : b) };
 }
 /** Valor d'un habitatge: el que vas posar, mogut amb l'índex de preus ([final de trimestre, índex]) des d'aquell trimestre. */
 export function houseAt(bal, idx, d) {
@@ -36,10 +72,12 @@ export function houseAt(bal, idx, d) {
 /* Préstecs: saldos ([data, pendent després de la quota]), interès nominal anual en % i quota el dia `day` de cada mes. */
 const nextPay = (d, day) => { let y = +d.slice(0, 4), m = +d.slice(5, 7); for (;;) { const last = new Date(Date.UTC(y, m, 0)).getUTCDate(), p = `${y}-${String(m).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`; if (p > d) return p; if (++m > 12) { m = 1; y++; } } };
 const cents = v => Math.round(v * 100 + 1e-7) / 100;
-const pay = (l, left) => { const i = cents(left * l.rate / 1200); return { i, left: Math.max(0, cents(left + i - l.pay)) }; };
+/** Condicions d'una quota: si n'han canviat, `was` guarda les d'abans com a [fins al dia, interès, quota]. */
+const terms = (l, d) => { const w = l.was?.find(x => d <= x[0]); return w ? { rate: w[1], pay: w[2] } : l; };
+const pay = (l, left, d) => { const t = d ? terms(l, d) : l, i = cents(left * t.rate / 1200); return { i, q: t.pay, left: Math.max(0, cents(left + i - t.pay)) }; };
 export function loanAt(l, d) {
   const b = at(l.bal, d); if (!b) return 0; let left = b[1];
-  for (let p = nextPay(b[0], l.day); p <= d && left > 0; p = nextPay(p, l.day)) left = pay(l, left).left;
+  for (let p = nextPay(b[0], l.day); p <= d && left > 0; p = nextPay(p, l.day)) left = pay(l, left, p).left;
   return left;
 }
 /** Els saldos d'abans d'un dia, quota a quota: així un interès o una quota nous no canvien el que ja havia passat. */
@@ -63,12 +101,12 @@ export function loanPlan(l, d, extra = 0) {
 export function loanTable(l, day) {
   let [d, left] = l.bal[0], k = 1; const rows = [];
   while (rows.length < 1500) {
-    const b = l.bal[k], p = nextPay(d, l.day), x = pay(l, left);
-    if (b && (b[0] < p || (b[0] === p && b[1] !== x.left))) { if (b[1] !== left) rows.push({ d: b[0], c: cents(left - b[1]), left: b[1], past: b[0] <= day, set: true }); [d, left] = b; k++; continue; }
+    const b = l.bal[k], p = nextPay(d, l.day), x = pay(l, left, p);
+    if (b && (b[0] < p || (b[0] === p && b[1] !== x.left))) { if (b[1] !== left) rows.push({ ...(l.extra?.some(e => e.d === b[0]) && { extra: true }), d: b[0], c: cents(left - b[1]), left: b[1], past: b[0] <= day, set: true }); [d, left] = b; k++; continue; }
     if (b?.[0] === p) k++;
     if (left <= 0) { if (!b) break; d = p; continue; }
-    if (!(l.pay > x.i)) return null;
-    rows.push({ d: p, pay: cents(Math.min(l.pay, left + x.i)), i: x.i, c: cents(left - x.left), left: x.left, past: p <= day }); d = p; left = x.left;
+    if (!(x.q > x.i)) return null;
+    rows.push({ d: p, pay: cents(Math.min(x.q, left + x.i)), i: x.i, c: cents(left - x.left), left: x.left, past: p <= day }); d = p; left = x.left;
   }
   return rows;
 }
@@ -87,6 +125,24 @@ export function netPoints(h, parts, to) {
   }
   const big = p => { const o = pts.find(x => x.d === p.from); return o && Math.abs(p.at(p.from)) > .2 * (o.inv + o.cash + o.home); };
   return { pts, news, whole: parts.filter(big).map(p => p.from).sort().at(-1) || from };
+}
+/** Quota que acaba un deute en n mesos. */
+export const quota = (left, rate, n) => { const r = rate / 1200; return Math.ceil((r ? left * r / (1 - (1 + r) ** -n) : left / n) * 100 - 1e-6) / 100; };
+/** Avança diners un dia: amb mode 'less' baixa la quota i s'acaba igual; amb 'soon' es manté i s'acaba abans. Torna { loan, before, after } o null si no es pot. */
+export function advance(l, d, eur, mode) {
+  const left = loanAt(l, d), before = loanPlan(l, d); if (!before || !(eur > 0) || eur > left || d < l.bal.at(-1)[0]) return null;
+  const rest = cents(left - eur), x = { ...l, bal: [...l.bal.filter(b => b[0] < d), [d, rest]], extra: [...(l.extra || []), { d, eur, mode, pay: l.pay }] };
+  if (mode === 'less' && rest > 0) { x.was = [...(l.was || []), [d, l.rate, l.pay]]; x.pay = Math.min(l.pay, quota(rest, l.rate, before.n)); }
+  return { loan: x, before, after: loanPlan(x, d) };
+}
+/**
+ * Avançar `eur` d'un préstec o deixar-los en un compte que creix `net` l'any. Es compara el que tindries el dia que s'hauria acabat el préstec:
+ * si l'acabes abans, les quotes que ja no pagues també van al compte.
+ */
+export function advanceOrSave(l, d, eur, net) {
+  const a = loanPlan(l, d), b = loanPlan(l, d, eur); if (!a || !b) return null; const grow = (v, from) => v * (1 + net) ** ((dayNum(a.end) - dayNum(from)) / 365);
+  let saved = 0; const n = b.pts.length; for (let i = 1; i < a.pts.length; i++) { const [p] = a.pts[i], x = pay(l, a.pts[i - 1][1]), due = cents(Math.min(l.pay, a.pts[i - 1][1] + x.i)), y = i < n ? cents(Math.min(l.pay, b.pts[i - 1][1] + pay(l, b.pts[i - 1][1]).i)) : 0; saved += grow(due - y, p); }
+  return { interest: a.interest - b.interest, months: a.n - b.n, end: a.end, pay: saved, keep: grow(eur, d) };
 }
 /** Interessos acumulats fins a un dia, sumant cada tram entre saldos. */
 export const interest = (bal, d) => bal.reduce((s, b, i) => b[0] > d ? s : s + grown(b, bal[i + 1]?.[0] < d ? bal[i + 1][0] : d) - b[1], 0);

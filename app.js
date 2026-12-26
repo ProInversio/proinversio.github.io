@@ -1,17 +1,21 @@
 import { replay, xirr, at, addDays, parseNum, parseEur, parsePrice, parseImport, sortTx, versus, rebalance, due, isCrypto, guessRegion, REGIONS, EPS } from './core.js';
 import { db, cache, save, uid, backup, restore, combine, MIRROR, refresh, search, INDEXES, indexKey, indexName, terOf, inUse, hooks, needsBackup, HOUSE } from './store.js';
-import { fund, reset, prices, fxAt, hasFx, quote, summary, history, backdate, guessed, atMarket, since } from './calc.js';
+import { fund, reset, prices, fxAt, hasFx, summary, history, backdate, guessed, atMarket, since, dealGain } from './calc.js';
 import { pushState, enablePush, disablePush, testPush } from './push.js';
 import { sync, join, newCode, validCode } from './sync.js';
 import { lineChart } from './chart.js';
-import { esc, money, eur0, num, signed, pct, date, dir } from './format.js';
+import { esc, money, eur0, num, signed, pct, date, dir, theDay, ofDay } from './format.js';
 import { VERSION } from './config.js';
-import { $, $$, sheet, view, today, col, colorOf, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, stamp, seg, show, close, on, changed, erasing, term, say, sinceNote } from './ui.js';
-import { toolList, openTool, goalForm, accountForm, cashSheet, renderAccounts, loanForm, loanSheet, cash, homes, debt } from './toolsui.js';
+import { $, $$, sheet, view, today, col, colorOf, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, stamp, seg, show, close, on, changed, erasing, term, say, sinceNote, plain } from './ui.js';
+import { toolList, openTool, goalForm, accountForm, cashSheet, loanForm, loanSheet, cash, homes, debt, goalValue } from './toolsui.js';
+import { TABS, renderAccounts, accountSheet, billForm, cushionSheet, versusSheet, dueDeposits } from './comptes.js';
+import { closeMonth, newMilestone, goldSheet, brokerSheet, dailyCopy, copiesSheet, searchSheet } from './extres.js';
+import { parseBroker } from './brokers.js';
+import { qrSvg } from './qr.js';
 import { readXlsx, parseStatement, matchFund, navBefore, plan, settled } from './statement.js';
 import { newAlerts } from './notify.js';
 import { guard, lockPanel, unlocked } from './lock.js';
-import { readShot, shotRows, loanAt, balanceAt, mendRate } from './tools.js';
+import { readShot, shotRows, loanAt, balanceAt, mendRate, rollAccount, rebase } from './tools.js';
 
 const main = $('#main'), loanLeft = l => loanAt(l, today());
 const watched = () => Object.keys(db.funds).filter(f => db.funds[f].watch);
@@ -29,20 +33,24 @@ const H = window.history; let homing = false;
 /** Canvia d'apartat. El botó enrere del mòbil torna a Inici abans de sortir de l'app. */
 function go(page, sec) {
   if (page === 'home') { if (H.state?.page) { homing = true; H.back(); } } else if (!H.state?.page) H.pushState({ page: 1 }, '');
-  view.page = page; render(); scrollTo(0, 0); $('#ports:not([hidden]) [aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' }); if (sec) document.getElementById('sec-' + sec)?.scrollIntoView();
+  view.page = page; if (page === 'acc') view.acc = sec || 'all'; render(); scrollTo(0, 0); $('#ports:not([hidden]) [aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 on.back = () => { if (homing) { homing = false; if (view.page !== 'home') H.pushState({ page: 1 }, ''); return; } if (view.page !== 'home') { view.page = 'home'; render(); scrollTo(0, 0); } };
 function draw() {
-  reset(); document.body.classList.toggle('hid', !!db.ui.hide); const P = view.page, many = db.ports.length > 1;
+  reset(); tidy(); document.body.classList.toggle('hid', !!db.ui.hide); const P = view.page, many = db.ports.length > 1;
   if (!['all', 'watch'].includes(db.ui.port) && !db.ports.some(p => p.id === db.ui.port) || P === 'tools' && db.ui.port === 'watch') db.ui.port = 'all';
   if (db.ports.length === 1 && db.ui.port === 'all') db.ui.port = db.ports[0].id;
   const chip = (id, n) => `<button class="chip" data-port="${esc(id)}" aria-pressed="${db.ui.port === id}">${esc(n)}</button>`, inv = P === 'inv';
-  $('#ports').hidden = !(inv && (db.ports.length || watched().length) || P === 'tools' && many);
-  $('#ports').innerHTML = (many ? chip('all', 'Totes') : '') + db.ports.map(p => chip(p.id, p.name)).join('') + (inv ? chip('watch', 'Seguiment') : '');
+  $('#ports').hidden = P !== 'acc' && !(inv && (db.ports.length || watched().length) || P === 'tools' && many);
+  $('#ports').innerHTML = P === 'acc' ? TABS.map(([k, n]) => `<button class="chip" data-acc="${k}" aria-pressed="${(view.acc || 'all') === k}">${n}</button>`).join('') : (many ? chip('all', 'Totes') : '') + db.ports.map(p => chip(p.id, p.name)).join('') + (inv ? chip('watch', 'Seguiment') : '');
   $('#title').textContent = PAGES[P]; $$('#bar [data-go]').forEach(b => b.dataset.go === P ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('#refresh').classList.toggle('spin', view.busy); $('#hide').setAttribute('aria-pressed', db.ui.hide);
-  if (P === 'acc') renderAccounts(); else if (P === 'tools') main.innerHTML = `<section class="card">${toolList()}</section>`; else if (P === 'home') renderHome(); else if (db.ui.port === 'watch') renderWatch(); else renderInv();
+  main.className = P === 'inv' ? '' : 'duo'; $('#ports').setAttribute('aria-label', P === 'acc' ? 'Comptes' : 'Carteres');
+  if (P === 'acc') renderAccounts(); else if (P === 'tools') main.innerHTML = toolList(); else if (P === 'home') renderHome(); else if (db.ui.port === 'watch') renderWatch(); else renderInv();
 }
+const deposits = () => dueDeposits(today()).map(a => `<div class="warn row"><span><b>${esc(a.name)}</b> ${a.ended ? `va vèncer ${theDay(a.ended, { day: 'numeric', month: 'long' })} i ja no creix` : a.end === today() ? 'venç avui' : `venç ${theDay(a.end, { day: 'numeric', month: 'long' })}`}.</span><button class="btn" data-account="${esc(a.id)}">Obre'l</button></div>`).join('');
+/** El que té data: interessos que canvien i dipòsits que vencen. */
+function tidy() { const l = db.accounts.map(a => rollAccount(a, today())); if (l.some((a, i) => a !== db.accounts[i])) { db.accounts = l; save(); } }
 const START = `<div class="card empty"><h2>Comença la teva cartera</h2><p class="note">Crea'n una i afegeix-hi compres, o carrega una còpia que ja tinguis.</p>
       <div class="acts"><button class="btn p" data-newport>Crea una cartera</button><button class="btn" data-restore>Carrega una còpia</button></div></div>`;
 const opened = S => Object.keys(S.funds).filter(f => S.funds[f].n > EPS).sort((a, b) => S.funds[b].value - S.funds[a].value);
@@ -51,6 +59,9 @@ function stale(S) {
   return bad.length > 1 && bad.length >= opened(S).length ? `<div class="warn">${navigator.onLine ? 'El servei de preus no respon ara mateix' : 'No tens connexió'}. Es mostren els últims valors coneguts.</div>` : bad.length ? `<div class="warn">No s'ha pogut actualitzar ${bad.map(f => esc(f.startsWith('FX:') ? 'el canvi ' + f.slice(3) : fund(f).name)).join(', ')}. Es mostra l'últim valor conegut.</div>` : '';
 }
 const notes = () => view.notes.length ? `<div class="warn row"><span>${view.notes.map(esc).join('<br>')}</span><button class="btn" data-seen>Entesos</button></div>` : '';
+/** Ordre i peces d'Inici, triats a Configuració: [[peça, visible]…]. */
+const HOME = { inv: 'Inversions', acc: 'Comptes, casa i préstecs', watch: 'Seguiment', goals: 'Objectius', month: 'Aquest mes' };
+const homeList = () => { const l = (db.ui.home || []).filter(x => HOME[x[0]]), base = [['inv', 1], ['acc', 1], ['month', 1], ['goals', 1], ['watch', 1]]; return [...l, ...base.filter(x => !l.some(y => y[0] === x[0]))]; };
 /** Inici: tot el que tens d'un cop d'ull. Cada fila obre el seu apartat. */
 /** El que creix l'estalvi cada dia amb els interessos posats, en euros. */
 const perDay = () => db.accounts.filter(a => a.kind !== HOUSE).reduce((s, a) => s + balanceAt(a.bal, addDays(today(), 1)) - balanceAt(a.bal, today()), 0);
@@ -59,15 +70,21 @@ function renderHome() {
   if (!db.ports.length && !extra && !w.length) { main.innerHTML = START; return; }
   const row = (at, n, s, v, r = '', c = '') => `<li><button class="item" ${at}><span class="n">${esc(n)}</span><span class="r v">${v}</span><span class="s">${s}</span><span class="r s ${c}">${r}</span></button></li>`;
   const live = db.loans.filter(l => loanLeft(l) > 0);
-  main.innerHTML = `${notes()}${stale(S)}
+  const part = {
+    inv: () => `<section class="card">${db.ports.length > 1 ? `<div class="item total"><h2>Total d'inversions</h2><b class="r">${eur(S.value)}</b><span class="s">Suma de les ${db.ports.length} carteres</span><span class="r s ${dir(S.day)}">${S.prev ? `${sgn(S.day)} · ${pct(S.day / S.prev)}` : ''}</span></div>` : '<h2>Inversions</h2>'}${db.ports.length ? `<ul class="list ${db.ports.length > 1 ? 'parts' : ''}">${db.ports.map(p => { const x = summary(db.txs.filter(t => t.p === p.id), today()), n = opened(x).length;
+    return `<li><button class="item" data-go="inv" data-port="${esc(p.id)}"><span class="n">${esc(p.name)}</span><span class="r v">${eur(x.value)}</span>
+      ${x.prev ? `<span class="s">Últim dia</span><span class="r s ${dir(x.day)}">${sgn(x.day)} · ${pct(x.day / x.prev)}</span>` : ''}${db.pend.some(o => o.p === p.id) ? `<span class="s">Compres en curs</span><span class="r s">${eur(pendSum(db.pend.filter(o => o.p === p.id)))}</span>` : ''}${x.cost ? `<span class="s">Guany total</span><span class="r s ${dir(x.gain)}">${sgn(x.gain)} · ${pct(x.gain / x.cost)}</span>` : `<span class="s">${n ? '' : 'Encara buida'}</span>`}</button></li>`; }).join('')}</ul>` : '<div class="acts"><button class="btn" data-newport>Crea una cartera</button></div>'}</section>`,
+    acc: () => `<section class="card"><h2>Comptes, casa i préstecs</h2>${extra ? `<ul class="list">${db.accounts.some(a => a.kind !== HOUSE) ? row('data-go="acc" data-sec="savings"', 'Estalvi', perDay() > .005 ? 'Interessos' : 'Sense interès posat', eur(saved), perDay() > .005 ? `${sgn(perDay())} al dia` : '', 'up') : ''}${home ? row('data-go="acc" data-sec="home"', 'Casa', 'Segons l\'índex de preus', eur(home)) : ''}${db.loans.length ? row('data-go="acc" data-sec="loans"', 'Préstecs', `${eur(live.reduce((s, l) => s + l.pay, 0))} al mes`, sgn(-owe)) : ''}
+    ${row('data-tool="wealth"', 'Evolució del patrimoni', 'Gràfic i repartiment', '')}</ul>` : '<p class="note">Afegeix-hi l\'estalvi, la casa o la hipoteca i aquí dalt veuràs el patrimoni sencer.</p><div class="acts"><button class="btn" data-go="acc">Afegeix-los</button></div>'}</section>`,
+    watch: () => `${w.length ? `<section class="card"><h2>Seguiment</h2><ul class="list">${w.slice(0, 4).map(f => { const c = change(f, 1), l = prices(f).at(-1); return row(`data-fund="${esc(f)}"`, fund(f).name, 'Últim dia', l ? `${num(l[1], 4, 2)} ${esc(fund(f).ccy)}` : '–', pct(c), dir(c)); }).join('')}</ul>${w.length > 4 ? `<div class="acts" style="margin-top:10px"><button class="btn" data-go="inv" data-port="watch">Mostra els ${w.length}</button></div>` : ''}</section>` : ''}`,
+    goals: () => db.goals.length ? `<section class="card"><h2>Objectius</h2><ul class="list">${db.goals.map(g => { const v = goalValue(g); return `<li><button class="item" data-goal="${esc(g.id)}"><span class="n">${esc(g.name)}</span><span class="r v">${share(Math.min(1, v / g.target))}</span><span class="meter wide"><span style="width:${Math.min(100, v / g.target * 100)}%"></span></span><span class="s wide">${eur(v)} de ${eur(g.target)}</span></button></li>`; }).join('')}</ul></section>` : '',
+    month: () => { const m = today().slice(0, 7), r = closeMonth(m, today()); return `<section class="card"><ul class="list">${row('data-tool="month"', `Aquest mes, ${date(today(), { month: 'long' })}`, 'Aportat, guanyat i tornat', sgn(r.total))}</ul></section>`; }
+  };
+  const mile = newMilestone(); if (mile && !view.notes.includes(mile)) view.notes.push(mile);
+  main.innerHTML = `${notes()}${stale(S)}${deposits()}
   ${needsBackup(Date.now()) ? `<div class="warn"><b>${db.ui.saved ? 'Fa més de 30 dies que no deses cap còpia' : 'Encara no has desat cap còpia'}.</b> Les dades només són en aquest dispositiu: si s'esborren, es perden.<div class="acts"><button class="btn p" data-backup>Desa una còpia</button><button class="btn" data-later>Més tard</button></div></div>` : ''}
   <section class="hero"><div><div class="k">${owe ? 'Patrimoni net' : extra ? 'Patrimoni total' : 'Valor actual'}</div><div class="big">${eur(S.value + saved + home - owe)}</div>${S.prev ? `<p class="sum"><b class="${dir(S.day)}">${sgn(S.day)}</b> l'últim dia</p>` : ''}</div></section>
-  <section class="card">${db.ports.length > 1 ? `<div class="item total"><h2>Total d'inversions</h2><b class="r">${eur(S.value)}</b><span class="s">Suma de les ${db.ports.length} carteres</span><span class="r s ${dir(S.day)}">${S.prev ? `${sgn(S.day)} · ${pct(S.day / S.prev)}` : ''}</span></div>` : '<h2>Inversions</h2>'}${db.ports.length ? `<ul class="list ${db.ports.length > 1 ? 'parts' : ''}">${db.ports.map(p => { const x = summary(db.txs.filter(t => t.p === p.id), today()), n = opened(x).length;
-    return `<li><button class="item" data-go="inv" data-port="${esc(p.id)}"><span class="n">${esc(p.name)}</span><span class="r v">${eur(x.value)}</span>
-      ${x.prev ? `<span class="s">Últim dia</span><span class="r s ${dir(x.day)}">${sgn(x.day)} · ${pct(x.day / x.prev)}</span>` : ''}${db.pend.some(o => o.p === p.id) ? `<span class="s">Compres en curs</span><span class="r s">${eur(pendSum(db.pend.filter(o => o.p === p.id)))}</span>` : ''}${x.cost ? `<span class="s">Guany total</span><span class="r s ${dir(x.gain)}">${sgn(x.gain)} · ${pct(x.gain / x.cost)}</span>` : `<span class="s">${n ? '' : 'Encara buida'}</span>`}</button></li>`; }).join('')}</ul>` : '<div class="acts"><button class="btn" data-newport>Crea una cartera</button></div>'}</section>
-  <section class="card"><h2>Comptes, casa i préstecs</h2>${extra ? `<ul class="list">${db.accounts.some(a => a.kind !== HOUSE) ? row('data-go="acc" data-sec="savings"', 'Estalvi', perDay() > .005 ? 'Interessos' : 'Sense interès posat', eur(saved), perDay() > .005 ? `${sgn(perDay())} al dia` : '', 'up') : ''}${home ? row('data-go="acc" data-sec="home"', 'Casa', 'Segons l\'índex de preus', eur(home)) : ''}${db.loans.length ? row('data-go="acc" data-sec="loans"', 'Préstecs', `${eur(live.reduce((s, l) => s + l.pay, 0))} al mes`, sgn(-owe)) : ''}
-    ${row('data-tool="wealth"', 'Evolució del patrimoni', 'Gràfic i repartiment', '')}</ul>` : '<p class="note">Afegeix-hi l\'estalvi, la casa o la hipoteca i aquí dalt veuràs el patrimoni sencer.</p><div class="acts"><button class="btn" data-go="acc">Afegeix-los</button></div>'}</section>
-  ${w.length ? `<section class="card"><h2>Seguiment</h2><ul class="list">${w.slice(0, 4).map(f => { const c = change(f, 1), l = prices(f).at(-1); return row(`data-fund="${esc(f)}"`, fund(f).name, 'Últim dia', l ? `${num(l[1], 4, 2)} ${esc(fund(f).ccy)}` : '–', pct(c), dir(c)); }).join('')}</ul>${w.length > 4 ? `<div class="acts" style="margin-top:10px"><button class="btn" data-go="inv" data-port="watch">Mostra els ${w.length}</button></div>` : ''}</section>` : ''}`;
+  ${homeList().filter(x => x[1]).map(([k]) => part[k]()).join('')}`;
 }
 function renderInv() {
   if (!db.ports.length) { main.innerHTML = START; return; }
@@ -84,11 +101,12 @@ function renderInv() {
       ${Math.abs(S.realized) > .005 ? `<div><div class="k">Guany ja cobrat</div><div class="v ${dir(S.realized)}">${sgn(S.realized)}</div></div>` : ''}
     </div></section>
   <div class="tabs">${seg([['fons', 'Fons'], ['mov', 'Moviments'], ['ana', 'Anàlisi']], view.tab, 'tab', 'Secció')}</div>
-  ${view.tab !== 'fons' ? `<section class="card">${view.tab === 'mov' ? txList(txs) : analysis(S, open, txs)}</section>` : `  <div class="cols"><div><section class="card"><div class="row"><h2>Evolució</h2>${seg([['gain', 'Guany'], ['value', 'Valor'], ['index', 'Índex']], view.mode, 'mode', 'Què es mostra')}</div>
+  ${view.tab !== 'fons' ? `<section class="card">${view.tab === 'mov' ? txList(txs) : analysis(S, open, txs)}</section>` : `  <div class="cols"><div><section class="card"><div class="row"><h2>Evolució</h2>${seg([['gain', 'Guany'], ['value', 'Valor'], ['index', 'Índex'], ['funds', 'Fons']], view.mode, 'mode', 'Què es mostra')}</div>
     <p class="note" id="mchg" aria-live="polite" style="font-size:16px"></p><div class="chart" id="chart"></div>
     ${view.mode === 'value' ? '<div class="legend"><span><i style="background:var(--s1)"></i>Valor</span><span><i style="background:var(--ink2)"></i>Cost de compra</span></div>' : ''}
     <p class="note" id="dl" hidden>Cada punt és un dia que vas comprar o vendre. <span style="white-space:nowrap">Prem-lo</span> per veure'n l'import.</p>
-    ${view.mode !== 'index' && txs.some(guessed) ? '<p class="note"><b>Estimació:</b> com si haguessis tingut tot aquest temps les participacions d\'ara. Amb les compres reals sortirà l\'evolució de debò.</p>' : ''}
+    ${view.mode === 'funds' ? '<div id="fl"></div>' : ''}
+    ${!['index', 'funds'].includes(view.mode) && txs.some(guessed) ? '<p class="note"><b>Estimació:</b> com si haguessis tingut tot aquest temps les participacions d\'ara. Amb les compres reals sortirà l\'evolució de debò.</p>' : ''}
     ${view.mode === 'index' && !txs.some(guessed) ? '<div class="legend"><span><i style="background:var(--s1)"></i>La teva cartera</span><span><i style="background:var(--f2)"></i>Els mateixos diners a l\'índex</span></div>' + (since(txs) ? `<p class="note">${esc(sinceNote(txs))}</p>` : '') : ''}
     ${view.mode === 'index' ? `<label>Índex<select id="ix">${Object.entries(INDEXES).map(([k, n]) => `<option value="${k}" ${indexKey() === '_index:' + k ? 'selected' : ''}>${n}</option>`).join('')}${Object.entries(db.funds).filter(([, f]) => f.ccy === 'EUR').map(([k, f]) => `<option value="${esc(k)}" ${indexKey() === k ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>` : ''}
     <div class="row" style="margin-top:10px">${seg(Object.keys(RANGES).map(k => [k, k]), view.range, 'range', 'Període')}</div></section></div>
@@ -107,6 +125,14 @@ const indexPrices = () => cache[indexKey()]?.p;
 function drawMain(txs) {
   const el = $('#chart'); if (!el) return;
   const mode = view.mode, h = history(backdate(txs, today()), today()), ax = v => db.ui.hide ? '••' : eur0(v);
+  if (mode === 'funds') {
+    const from = addDays(today(), -Math.min(RANGES[view.range], 40000)), S = summary(txs, today()), ids = opened(S).filter(f => prices(f).length > 1), start = view.range === 'Max' ? txs.map(t => t.d).sort()[0] : from;
+    if (!ids.length) { el.innerHTML = '<p class="note">Encara no hi ha prou preus dels teus fons.</p>'; return; }
+    const pts = rebase(ids.map(f => prices(f)), start).map(p => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, k === 'd' ? v : v / 100 - 1]))), l = pts.at(-1), rows = ids.map((f, i) => [f, i, l?.['s' + i] ?? 0]).sort((a, b) => b[2] - a[2]);
+    $('#mchg').textContent = pts.length > 1 ? `Què ha fet cada fons des ${ofDay(pts[0].d)}, l'hagis tingut tot aquest temps o no.` : '';
+    $('#fl').innerHTML = pts.length > 1 ? `<ul class="list">${rows.map(([f, , v]) => `<li><button class="item" data-fund="${esc(f)}" style="padding:9px 0"><span><span class="sw" style="background:${colorOf(f)}"></span>${esc(fund(f).name)}</span><span class="r v ${dir(v)}">${pct(v)}</span></button></li>`).join('')}</ul>` : '';
+    return lineChart(el, { pts, zero: true, axis: v => `${num(v * 100, 0)} %`, label: 'Tots els fons de la cartera', lines: ids.map((f, i) => ({ key: 's' + i, color: colorOf(f) })), tip: p => rows.map(([f, i]) => `<span class="tl"><i style="background:${colorOf(f)}"></i>${pct(p['s' + i])}</span>`).join('') + date(p.d) });
+  }
   if (mode === 'index') {
     if (txs.some(guessed)) { el.innerHTML = '<p class="note">Per comparar-ho amb l\'índex calen les dates reals de les teves compres. Importa-les des de Moviments.</p>'; return; }
     const m = atMarket(txs), h = history(m, today()), idx = versus(summary(m, today()).flows, indexPrices(), h.map(p => p.d));
@@ -120,7 +146,7 @@ function drawMain(txs) {
   for (const t of txs) if (!t.open && t.t !== 'transfer' && ds.length && t.d >= ds[0][0]) { const d = at(ds, t.d)[0]; (done[d] ??= { buy: 0, sell: 0 })[t.t] += t.n * t.px * (t.fx || 1); }
   // El període sencer coincideix amb el guany de dalt; els altres es comparen amb el que hi havia més el que s'hi ha posat.
   if (pts.length > 1) { const a = pts[0], b = pts.at(-1), whole = pts.length === h.length, realized = Math.abs(summary(txs, today()).realized) > .005, put = pts.slice(1).reduce((s, p) => s + Math.max(0, p.flow), 0);
-    const g = b.gain - (whole ? 0 : a.gain), base = whole && !realized ? b.cost : (whole ? Math.max(0, a.flow) : a.value) + put; $('#mchg').innerHTML = `<b class="${dir(g)}">${sgn(g)} · ${pct(base ? g / base : null)}</b> des del ${date(a.d)}`; }
+    const g = b.gain - (whole ? 0 : a.gain), base = whole && !realized ? b.cost : (whole ? Math.max(0, a.flow) : a.value) + put; $('#mchg').innerHTML = `<b class="${dir(g)}">${sgn(g)} · ${pct(base ? g / base : null)}</b> des ${ofDay(a.d)}`; }
   const deals = d => ['buy', 'sell'].filter(k => done[d]?.[k]).map(k => `${TYPE[k]} ${eur(done[d][k])}<br>`).join('');
   $('#dl').hidden = !Object.keys(done).length;
   lineChart(el, { pts, marks: Object.keys(done), dot: 3, zero: gain, axis: ax, label: gain ? 'Guany al llarg del temps' : 'Valor i cost al llarg del temps',
@@ -137,13 +163,12 @@ function fundList(S, open, txs) {
     ${closed.map(f => `<li><button class="item" data-fund="${esc(f)}"><span class="n">${esc(fund(f).name)}</span><span class="r s ${dir(S.funds[f].realized)}">${sgn(S.funds[f].realized)}</span><span class="s">${sold[f] ? 'Posició tancada' : 'Traspassat a un altre fons'}</span>${sold[f] ? `<span class="r s ${dir(S.funds[f].realized)}">${pct(S.funds[f].realized / sold[f])}</span>` : ''}</button></li>`).join('')}</ul>`;
 }
 function txRow(t, single) {
-  const f = fund(t.f), px = t.t === 'sell' || t.t === 'buy' ? quote(t.f, today()) : null, paid = t.n * t.px * (t.fx || 1), g = t.t === 'buy' ? t.n * px - paid - (t.fee || 0) : null;
+  const f = fund(t.f), paid = t.n * t.px * (t.fx || 1), { gain: g, cost } = dealGain(t, today());
   return `<li><button class="item" data-tx="${esc(t.id)}"><span class="n">${single ? '' : esc(f.name) + (t.to ? ' → ' + esc(fund(t.to.f).name) : '')}${single ? TYPE[t.t] : ''}</span><span class="r v">${eur(paid)}</span>
     <span class="s">${single ? '' : TYPE[t.t] + ' · '}${t.open ? 'Posició inicial' + (guessed(t) ? '' : ' del ' + date(t.d)) : date(t.d)} · ${qty(t.n)} × ${num(t.px, 4, 2)} ${esc(f.ccy)}</span>
-    <span class="r s ${g == null ? '' : dir(g)}">${g == null ? '' : `${sgn(g)} · ${pct(g / paid)}`}</span>${t.note || t.tags?.length ? `<span class="s wide">${esc(t.note)} ${(t.tags || []).map(x => `<b class="tag">#${esc(x)}</b>`).join(' ')}</span>` : ''}</button></li>`;
+    <span class="r s ${dir(g)}">${cost ? `${sgn(g)} · ${pct(g / cost)}` : ''}</span>${t.note || t.tags?.length ? `<span class="s wide">${esc(t.note)} ${(t.tags || []).map(x => `<b class="tag">#${esc(x)}</b>`).join(' ')}</span>` : ''}</button></li>`;
 }
 const plainNum = v => v ? String(+(+v).toFixed(4)).replace('.', ',') : '';
-const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function found(txs) {
   const q = plain(view.q).split(/\s+/).filter(Boolean);
   return sortTx(txs).reverse().filter(t => (!view.year || t.d.startsWith(view.year)) && (!view.type || t.t === view.type) && q.every(w => plain([fund(t.f).name, t.to ? fund(t.to.f).name : '', TYPE[t.t], t.note || '', ...(t.tags || []).map(x => '#' + x), date(t.d, { month: 'long', year: 'numeric' })].join(' ')).includes(w)));
@@ -154,7 +179,7 @@ function txList(txs) {
   return `<div class="row"><h2>${txs.length} moviments</h2><button class="btn" data-import>Importa</button></div>
   <input type="search" id="q" value="${esc(view.q)}" placeholder="Busca fons, notes o #etiquetes" aria-label="Busca moviments" style="margin-top:12px">
   <div class="two"><select id="qy" aria-label="Any" style="margin-top:8px">${opt('', 'Tots els anys', view.year)}${ys.map(y => opt(y, y, view.year)).join('')}</select><select id="qt" aria-label="Tipus" style="margin-top:8px">${opt('', 'Tots els tipus', view.type)}${Object.entries(TYPE).map(([k, n]) => opt(k, n, view.type)).join('')}</select></div>
-  <ul class="list" id="ql">${txRows(found(txs))}</ul><p class="note">A les compres, el guany és el d'avui respecte del que vas pagar.</p>
+  <ul class="list" id="ql">${txRows(found(txs))}</ul><p class="note">A les compres, el guany és el d'avui, també si després ho has traspassat a un altre fons. A les vendes, el que vas cobrar. Als traspassos, el que portaves guanyat aquell dia.</p>
   <div class="row sp"><h2>Comissions del compte</h2><button class="btn" data-cost="+">Afegeix</button></div><p class="note">La gestió i la custòdia que et cobren a part. Es resten del guany, de la TIR i del gràfic.</p>
   <ul class="list">${db.costs.filter(c => db.ui.port === 'all' || c.p === db.ui.port).sort((x, y) => x.d < y.d ? 1 : -1).map(c => `<li><button class="item" data-cost="${esc(c.id)}"><span class="n">${esc(c.name)}</span><span class="r v">${sgn(-c.eur)}</span><span class="s">${date(c.d)}</span></button></li>`).join('')}</ul>`;
 }
@@ -165,7 +190,7 @@ const inCcy = o => fund(o.f).ccy === 'EUR' ? eur(o.amt) : db.ui.hide ? eur(0) : 
 function settle(txs) { const done = settled(db.pend, txs, pendEur, f => fund(f).ccy); if (done.size) db.pend = db.pend.filter(o => !done.has(o.id)); }
 function pendCard() {
   const l = db.pend.filter(o => db.ui.port === 'all' || o.p === db.ui.port).sort((a, b) => a.d < b.d ? -1 : 1); if (!l.length) return '';
-  return `<section class="card" id="pend"><div class="row"><h2>Compres en curs</h2><b>${eur(pendSum(l))}</b></div><ul class="list">${l.map(o => `<li><button class="item" data-pend="${esc(o.id)}"><span class="n">${esc(fund(o.f).name)}</span><span class="r v">${inCcy(o)}</span><span class="s">Demanada el ${date(o.d)}</span></button></li>`).join('')}</ul>
+  return `<section class="card" id="pend"><div class="row"><h2>Compres en curs</h2><b>${eur(pendSum(l))}</b></div><ul class="list">${l.map(o => `<li><button class="item" data-pend="${esc(o.id)}"><span class="n">${esc(fund(o.f).name)}</span><span class="r v">${inCcy(o)}</span><span class="s">Demanada ${theDay(o.d)}</span></button></li>`).join('')}</ul>
     <p class="note">${l[0].d < addDays(today(), -10) ? 'Alguna ja fa més de 10 dies que està demanada: importa l\'extracte o, si no es va fer, esborra-la.' : 'Encara no compten al valor. Quan importis l\'extracte, les que ja s\'hagin fet marxaran soles d\'aquí.'}</p><div class="acts" style="margin-top:10px"><button class="btn" data-pend="+">Afegeix</button><button class="btn p" data-import>Importa l'extracte</button></div></section>`;
 }
 function pendForm(id) {
@@ -241,13 +266,13 @@ let swipe = null;
 main.addEventListener('touchstart', e => {
   const t = e.touches[0], x = t.clientX;
   // Els gràfics i els camps tenen el seu propi gest, i les vores són el botó enrere d'Android.
-  swipe = e.touches.length > 1 || x < 24 || x > innerWidth - 24 || e.target.closest('.chart,input,select,textarea,.scroll') ? null : { x, y: t.clientY, at: Date.now() };
+  swipe = e.touches.length > 1 || matchMedia('(min-width:1000px)').matches || x < 24 || x > innerWidth - 24 || e.target.closest('.chart,input,select,textarea,.scroll') ? null : { x, y: t.clientY, at: Date.now() };
 }, { passive: true });
 main.addEventListener('touchend', e => {
   if (!swipe) return; const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y, quick = Date.now() - swipe.at < 700; swipe = null;
   if (!quick || Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
-  const ids = $$('#ports:not([hidden]) [data-port]').map(b => b.dataset.port), next = ids[ids.indexOf(db.ui.port) + (dx < 0 ? 1 : -1)]; if (!next) return;
-  db.ui.port = next; save(); render(); $('#ports [aria-pressed=true]').scrollIntoView({ inline: 'center', block: 'nearest' });
+  const l = $$('#ports:not([hidden]) .chip'), next = l[l.findIndex(b => b.getAttribute('aria-pressed') === 'true') + (dx < 0 ? 1 : -1)]; if (!next) return;
+  next.click(); $('#ports [aria-pressed=true]').scrollIntoView({ inline: 'center', block: 'nearest' });
   if (!matchMedia('(prefers-reduced-motion:reduce)').matches) main.animate([{ transform: `translateX(${dx < 0 ? 40 : -40}px)`, opacity: .3 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
 }, { passive: true });
 
@@ -273,7 +298,7 @@ function fundSheet(id) {
     $('#frange').innerHTML = seg(Object.keys(RANGES).map(k => [k, k]), r, 'fr', 'Període');
     const pts = cut(prices(id).map(([d, v]) => ({ d, v })), r);
     const chg = pts.length > 1 ? pts.at(-1).v / pts[0].v - 1 : null, line = colorOf(id) === 'var(--other)' ? 'var(--s1)' : colorOf(id);
-    $('#fchg').innerHTML = chg == null ? '' : `<b class="${dir(chg)}">${pct(chg)}</b> des del ${date(pts[0].d)}`;
+    $('#fchg').innerHTML = chg == null ? '' : `<b class="${dir(chg)}">${pct(chg)}</b> des ${ofDay(pts[0].d)}`;
     const rates = x.n > EPS ? x.cost / x.n / fxAt(f.ccy, today()) : 0;
     const ds = pts.map(p => p.d), marks = txs.filter(t => t.d >= (ds[0] || '9')).map(t => at(ds.map(d => [d]), t.d)?.[0]).filter(Boolean);
     lineChart($('#fchart'), { pts, lines: [{ key: 'v', color: line, area: true }], marks, ref: rates && !db.ui.hide ? { v: rates, label: `Preu mitjà ${num(rates, 3)}` } : null,
@@ -287,8 +312,8 @@ function fundSheet(id) {
 /** El botó + serveix per a tot: el primer és el que es fa més sovint. */
 function addSheet() {
   const o = (at, n, s) => `<li><button class="item" ${at}><span class="n">${n}</span><span class="s wide">${s}</span></button></li>`;
-  show('Què vols afegir?', `<ul class="list">${db.ports.length ? o('data-addtx', 'Un moviment', 'Compra, venda o traspàs') + o('data-import', 'L\'extracte de MyInvestor', 'Apunta totes les compres noves de cop') + o('data-pend="+"', 'Compres en curs', 'Les que has demanat i encara no s\'han fet') + o('data-rules', 'Una aportació periòdica', 'Una compra que es repeteix cada mes') : ''}
-    ${o('data-watchnew', 'Un fons o cripto per seguir', 'Per veure\'n l\'evolució sense tenir-lo')}${db.accounts.some(a => a.kind !== HOUSE) ? o('data-cash', 'Un ingrés o una retirada', 'En un compte d\'estalvi que ja tens') : ''}${o('data-account="+"', 'Un compte d\'estalvi nou', 'Amb interès fix o sense')}${o('data-account="+home"', 'La casa', 'Amb el valor al dia segons l\'índex')}${o('data-loan="+"', 'Un préstec', 'El que queda baixa sol cada mes')}${o('data-newport', 'Una cartera nova', 'Per separar inversions')}</ul>`);
+  show('Què vols afegir?', `<ul class="list">${db.ports.length ? o('data-addtx', 'Un moviment', 'Compra, venda o traspàs') + o('data-import', 'L\'extracte de MyInvestor', 'Apunta totes les compres noves de cop') + o('data-import', 'Un fitxer de Trading 212 o Revolut', 'Compres i vendes, en CSV') + o('data-pend="+"', 'Compres en curs', 'Les que has demanat i encara no s\'han fet') + o('data-rules', 'Una aportació periòdica', 'Una compra que es repeteix cada mes') : ''}
+    ${db.ports.some(p => !p.pension) ? o('data-gold', 'Or físic', 'Lingots o monedes, amb el preu del dia') : ''}${o('data-watchnew', 'Un fons o cripto per seguir', 'Per veure\'n l\'evolució sense tenir-lo')}${db.accounts.some(a => a.kind !== HOUSE) ? o('data-cash', 'Un ingrés o una retirada', 'En un compte d\'estalvi que ja tens') : ''}${o('data-account="+"', 'Un compte d\'estalvi nou', 'Amb interès fix o sense')}${o('data-account="+home"', 'La casa', 'Amb el valor al dia segons l\'índex')}${o('data-loan="+"', 'Un préstec', 'El que queda baixa sol cada mes')}${o('data-bill="+"', 'Una despesa de la casa', 'IBI, comunitat, assegurança…')}${o('data-newport', 'Una cartera nova', 'Per separar inversions')}</ul>`);
 }
 function watchNew() { fundForm(null, id => { db.funds[id].watch = true; db.ui.port = 'watch'; go('inv'); changed('Afegit a seguiment'); }, 'Segueix un fons o cripto'); }
 
@@ -326,7 +351,7 @@ function txSheet(tx, preFund) {
     const prev = type === 'buy' && prevDay(F.p.value) && !isCrypto(f), q = prev ? navBefore(cache[F.f.value]?.p || [], F.d.value) : near(F.f.value, F.d.value);
     if (!touchedPx) { F.px.value = q ? v(q[1]) : ''; total('px'); }
     if (!touchedFx && f.ccy !== 'EUR') F.fx.value = hasFx(f.ccy) ? v(fxAt(f.ccy, F.d.value)) : '';
-    $('#hint').textContent = q ? `Valor liquidatiu del ${date(q[0])}: ${num(q[1], 4)} ${f.ccy}${prev ? '. És el del dia hàbil anterior, el que aplica MyInvestor.' : ''}` : prev && cache[F.f.value]?.p?.length && F.d.value ? 'El valor del dia hàbil anterior encara no s\'ha publicat. Escriu-lo tu o torna-hi demà.' : '';
+    $('#hint').textContent = q ? `Valor liquidatiu ${ofDay(q[0])}: ${num(q[1], 4)} ${f.ccy}${prev ? '. És el del dia hàbil anterior, el que aplica MyInvestor.' : ''}` : prev && cache[F.f.value]?.p?.length && F.d.value ? 'El valor del dia hàbil anterior encara no s\'ha publicat. Escriu-lo tu o torna-hi demà.' : '';
     if (type === 'transfer' && isNew && !F.tpx.dataset.t) { const z = near(F.tf.value, F.d.value); F.tpx.value = z ? v(z[1]) : ''; }
   };
   const total = who => { const n = parseNum(F.n.value), px = parsePrice(F.px.value, prices(F.f.value).at(-1)?.[1]), s = parseEur(F.tot.value);
@@ -403,6 +428,8 @@ function importSheet() {
   const pid = realPort();
   show('Importa moviments', `<h2>Extracte de MyInvestor</h2><p class="note">Descarrega els moviments del compte en Excel i tria el fitxer aquí, o comparteix-lo directament amb ProInversió. Hi trobaré les compres i les comissions, i no repetiré les que ja tens.</p>
     <label>Fitxer Excel (.xlsx)<input type="file" id="xl" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label><p class="err" id="ie" role="alert" hidden></p>
+    <h2 class="sp">Trading 212 o Revolut</h2><p class="note">A Trading 212, demana l'historial en CSV. A Revolut, l'extracte d'accions o de cripto en format Excel (CSV). No repetiré el que ja tens.</p>
+    <label>Fitxer CSV<input type="file" id="bk" accept=".csv,text/csv,text/*"></label><p class="err" id="be" role="alert" hidden></p>
     <h2 class="sp">Des d'Investing</h2><p class="note">Obre la pestanya Transactions a l'ordinador, selecciona tota la taula, copia-la i enganxa-la aquí. També serveix un fitxer CSV.</p>
     <label>Cartera<select id="ip">${db.ports.map(p => `<option value="${esc(p.id)}" ${p.id === pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
     <label>Taula copiada<textarea id="it"></textarea></label><label>O un fitxer<input type="file" id="if" accept=".csv,.txt,.tsv,text/*"></label><label>O captures de pantalla<input type="file" id="ic" accept="image/*" multiple></label><p class="note">Les captures es llegeixen al teu dispositiu i abans de desar res ho pots corregir.</p><div id="iv"></div>`);
@@ -412,7 +439,7 @@ function importSheet() {
     if (!r.length) { box.innerHTML = '<p class="err">No hi he trobat cap moviment. Cal que hi hagi el símbol (0P…), la data, la quantitat i el preu.</p>'; return; }
     const ds = r.map(x => x.d).sort(), p = $('#ip').value, op = db.txs.some(t => t.p === p && guessed(t));
     const dup = r.filter(x => exists(x, p)).length;
-    box.innerHTML = `<p><b>${r.length} moviments</b>, del ${date(ds[0])} al ${date(ds.at(-1))}.${res.bad ? ` ${res.bad} línies no s'han pogut llegir.` : ''}${dup ? ` ${dup} ja hi són i no es repetiran.` : ''}</p>
+    box.innerHTML = `<p><b>${r.length} moviments</b>, ${ofDay(ds[0])} al ${date(ds.at(-1))}.${res.bad ? ` ${res.bad} línies no s'han pogut llegir.` : ''}${dup ? ` ${dup} ja hi són i no es repetiran.` : ''}</p>
       <ul class="list">${r.slice(0, 3).map(x => `<li class="item"><span class="n">${esc(nameOf(x))}</span><span class="r">${num(x.n)} × ${num(x.px, 4)}</span><span class="s">${TYPE[x.t]} · ${date(x.d)}</span></li>`).join('')}</ul>
       ${op ? '<label style="color:var(--ink);font-size:16px"><input type="checkbox" id="io" checked>Treu les posicions inicials aproximades</label>' : ''}
       <div class="acts"><button class="btn p" id="ig">Importa</button></div>`;
@@ -434,6 +461,7 @@ function importSheet() {
     settle(ids); changed(`${fresh.length} moviments importats`);
   };
   $('#xl').onchange = async e => { const x = $('#ie'); x.hidden = true; try { const st = parseStatement(await readXlsx(await e.target.files[0].arrayBuffer())); statementSheet(st); } catch (er) { x.hidden = false; x.textContent = er.message || 'No s\'ha pogut llegir el fitxer.'; } };
+  $('#bk').onchange = async e => { const x = $('#be'), B = parseBroker(await e.target.files[0].text()); x.hidden = !!B; if (B) brokerSheet(B, $('#ip').value, update); else x.textContent = 'No sembla un fitxer de Trading 212 ni de Revolut.'; };
   $('#ic').onchange = e => shotSheet([...e.target.files], $('#ip').value);
   $('#it').oninput = look; $('#ip').onchange = look; $('#if').onchange = async e => { $('#it').value = await e.target.files[0].text(); look(); };
 }
@@ -508,18 +536,32 @@ async function shotSheet(imgs, p) {
 
 function settingsSheet() {
   show('Configuració', `<h2>Carteres</h2><ul class="list">${db.ports.map(p => `<li><button class="item" data-editport="${esc(p.id)}"><span class="n">${esc(p.name)}</span><span class="s">Edita</span></button></li>`).join('')}</ul>
+    <h2 class="sp">Aspecte</h2><div style="margin-top:8px">${seg([['', 'Automàtic'], ['light', 'Clar'], ['dark', 'Fosc']], db.ui.theme || '', 'theme', 'Aspecte')}</div>
+    <h2 class="sp">Què surt a Inici</h2><ul class="list" id="ho"></ul>
     <h2 class="sp">Bloqueig</h2><div id="lb"></div>
     <h2 class="sp">Aportacions periòdiques</h2><div class="acts" style="margin-top:8px"><button class="btn" data-rules>${db.rules.length ? `Gestiona (${db.rules.length})` : 'Configura-les'}</button></div>
     <h2 class="sp">Sincronització</h2><div id="sy"></div>
     <h2 style="margin-top:20px">Còpia de seguretat</h2><p class="note">Un fitxer amb totes les dades, per guardar-lo on vulguis.</p>
-    <div class="acts"><button class="btn p" id="exp">Desa una còpia</button><button class="btn" data-restore>Carrega una còpia</button></div>
+    <div class="acts"><button class="btn p" id="exp">Desa una còpia</button><button class="btn" data-restore>Carrega una còpia</button><button class="btn" data-copies>Còpies dels últims dies</button></div>
     <h2 class="sp">Avisos</h2><div id="pu"></div>
     <h2 class="sp">Giny per a Android</h2><p class="note">El valor i el guany del dia a la pantalla d'inici. Fa servir la sincronització xifrada per saber què tens.</p><div class="acts"><a class="btn" href="giny.apk" download>1. Baixa el giny</a><button class="btn" id="gi">2. Connecta'l</button></div>
     <p class="note" style="margin-top:22px">Versió ${VERSION}. Els valors dels fons són orientatius i es publiquen un cop per dia hàbil.</p>`);
-  pushPanel(); syncPanel(); lockPanel($('#lb'));
+  pushPanel(); syncPanel(); lockPanel($('#lb')); homePanel();
   // El navegador només obre el giny just després d'un toc: si cal activar la sincronització, es demana un segon toc.
   $('#gi').onclick = async () => { if (!db.sync) { try { await join(newCode()); syncPanel(); toast('Sincronització activada. Torna a prémer Connecta\'l'); } catch { toast('Sense connexió no es pot connectar'); } return; } location.href = `intent://connecta#Intent;scheme=proinversio;package=io.github.proinversio.giny;S.codi=${db.sync};S.browser_fallback_url=${encodeURIComponent(location.origin + location.pathname + '#giny')};end`; };
   $('#exp').onclick = saveCopy;
+}
+const UP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>', DOWN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>';
+function homePanel(focus) {
+  const l = homeList(), put = (n, f) => { db.ui.home = n; save(); render(); homePanel(f); };
+  $('#ho').innerHTML = l.map(([k, v], i) => `<li class="row" style="padding:6px 0;flex-wrap:nowrap"><label class="check" style="flex:1;margin:0"><input type="checkbox" data-h="${i}" ${v ? 'checked' : ''}>${HOME[k]}</label><button class="ico" data-hu="${i}" ${i ? '' : 'disabled'} aria-label="Puja ${HOME[k]}">${UP}</button><button class="ico" data-hd="${i}" ${i < l.length - 1 ? '' : 'disabled'} aria-label="Baixa ${HOME[k]}">${DOWN}</button></li>`).join('');
+  const move = (i, j) => { const n = [...l]; [n[i], n[j]] = [n[j], n[i]]; put(n, `[data-h="${j}"]`); };
+  $$('[data-h]').forEach(b => b.onchange = () => put(l.map((x, i) => i === +b.dataset.h ? [x[0], b.checked ? 1 : 0] : x), `[data-h="${b.dataset.h}"]`)); $$('[data-hu]').forEach(b => b.onclick = () => move(+b.dataset.hu, +b.dataset.hu - 1)); $$('[data-hd]').forEach(b => b.onclick = () => move(+b.dataset.hd, +b.dataset.hd + 1));
+  if (focus) $(focus)?.focus({ preventScroll: true });
+}
+function theme() {
+  const t = db.ui.theme, h = document.documentElement; if (t) h.dataset.theme = t; else delete h.dataset.theme;
+  const dark = t ? t === 'dark' : matchMedia('(prefers-color-scheme:dark)').matches; $$('meta[name=theme-color]').forEach(m => { m.content = t ? dark ? '#121614' : '#f6f7f4' : m.media.includes('dark') ? '#121614' : '#f6f7f4'; });
 }
 function saveCopy() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(backup(), null, 1)], { type: 'application/json' })); a.download = `proinversio-${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -605,10 +647,11 @@ function autoTx() {
 function syncPanel() {
   const box = $('#sy'); if (!box) return; // la finestra es pot haver tancat mentre s'activava
   box.innerHTML = db.sync ? `<p class="note">Activada. Obre aquest enllaç a l'altre dispositiu. Qui el tingui pot veure les teves dades, no el comparteixis.</p>
-      <div class="acts"><button class="btn p" id="sc">Copia l'enllaç</button><button class="btn d" id="sx">Desactiva</button></div>`
+      <div class="acts"><button class="btn p" id="sc">Copia l'enllaç</button><button class="btn" id="sq2">Mostra el codi QR</button><button class="btn d" id="sx">Desactiva</button></div>`
     : `<p class="note">Mòbil i PC amb les mateixes dades. Es xifren al teu dispositiu abans de sortir-ne.</p><p class="err" role="alert" hidden></p><div class="acts"><button class="btn p" id="sn">Activa</button></div>`;
   if (db.sync) {
     $('#sc').onclick = async () => { const u = `${location.origin}${location.pathname}#sync=${db.sync}`; try { await navigator.clipboard.writeText(u); toast('Enllaç copiat'); } catch { box.insertAdjacentHTML('beforeend', `<label>Enllaç<input readonly value="${esc(u)}"></label>`); } };
+    $('#sq2').onclick = e => { const u = `${location.origin}${location.pathname}#sync=${db.sync}`, o = $('#qr'); if (o) { o.remove(); e.target.textContent = 'Mostra el codi QR'; return; } e.target.textContent = 'Amaga el codi QR'; box.insertAdjacentHTML('beforeend', `<div id="qr">${qrSvg(u, 'Codi QR per connectar un altre dispositiu')}<p class="note">Obre la càmera de l'altre dispositiu i enfoca'l. No en facis cap captura: és com una contrasenya.</p></div>`); };
     $('#sx').onclick = () => { delete db.sync; save(); syncPanel(); toast('Desactivada en aquest dispositiu'); };
   } else $('#sn').onclick = async e => { e.target.disabled = true; try { await join(newCode()); toast('Sincronització activada'); } catch (x) { const m = $('.err', box); m.hidden = false; m.textContent = x.message; e.target.disabled = false; return; } syncPanel(); };
 }
@@ -640,7 +683,8 @@ async function refreshAll(force) {
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (b.type === 'submit' && b.form) return;
-  if (d.tool) openTool(d.tool); else if (d.goal) goalForm(d.goal); else if (d.account) accountForm(d.account); else if ('cash' in d) cashSheet(); else if (d.editloan) loanForm(d.editloan); else if (d.loan) d.loan === '+' ? loanForm('+') : loanSheet(d.loan); else if (d.cost) costForm(d.cost); else if (d.pend) pendForm(d.pend); else if ('seen' in d) { view.notes = []; render(); }
+  if (d.go && sheet.open) close();
+  if (d.tool) openTool(d.tool); else if ('search' in d) openSearch(); else if (d.acc) { view.acc = d.acc; render(); scrollTo(0, 0); } else if (d.bill) billForm(d.bill); else if ('cushion' in d) cushionSheet(); else if ('versus' in d) versusSheet(d.versus); else if (d.hr) { view.hr = d.hr; render(); } else if ('gold' in d) goldSheet(update); else if ('copies' in d) copiesSheet(); else if ('theme' in d) { db.ui.theme = d.theme || undefined; save(); theme(); $$('[data-theme]', sheet).forEach(x => x.setAttribute('aria-pressed', x === b)); render(); } else if (d.editaccount) accountForm(d.editaccount); else if (d.goal) goalForm(d.goal); else if (d.account) d.account[0] === '+' ? accountForm(d.account) : accountSheet(d.account); else if ('cash' in d) cashSheet(); else if (d.editloan) loanForm(d.editloan); else if (d.loan) d.loan === '+' ? loanForm('+') : loanSheet(d.loan); else if (d.cost) costForm(d.cost); else if (d.pend) pendForm(d.pend); else if ('seen' in d) { view.notes = []; render(); }
   else if (d.go) { if (d.port) db.ui.port = d.port; save(); go(d.go, d.sec); }
   else if (d.port) { db.ui.port = d.port; save(); render(); }
   else if ('newport' in d) portForm(); else if (d.editport) portForm(d.editport);
@@ -649,18 +693,20 @@ document.addEventListener('click', e => {
   else if (d.fund) fundSheet(d.fund); else if (d.tx) txSheet(db.txs.find(t => t.id === d.tx));
   else if (d.addfor) txSheet(null, d.addfor); else if (d.editfund) fundForm(d.editfund);
   else if (b.id === 'add') addSheet(); else if ('watchnew' in d) watchNew(); else if ('addtx' in d) txSheet(); else if ('import' in d) importSheet(); else if ('backup' in d) saveCopy(); else if ('later' in d) { db.ui.later = Date.now() + 7 * 864e5; save(); render(); } else if ('restore' in d) restoreFile();
-  else if (b.id === 'settings') settingsSheet(); else if (b.id === 'hide') { db.ui.hide = !db.ui.hide; save(); render(); }
+  else if (b.id === 'settings' || 'openset' in d) settingsSheet(); else if (b.id === 'hide') { db.ui.hide = !db.ui.hide; save(); render(); }
   else if (b.id === 'refresh') update(true).then(() => toast(view.failed.length ? 'Alguns valors no s\'han pogut actualitzar' : 'Valors actualitzats'));
 });
 document.addEventListener('change', e => { if (e.target.id === 'extra') { view.extra = Math.max(0, parseEur(e.target.value) || 0); render(); } });
 document.addEventListener('change', e => { const k = { qy: 'year', qt: 'type' }[e.target.id]; if (k) { view[k] = e.target.value; $('#ql').innerHTML = txRows(found(mine())); } else if (e.target.id === 'ix') { db.ui.index = e.target.value; save(); render(); update(true); } });
 document.addEventListener('input', e => { if (e.target.id === 'q') { view.q = e.target.value; $('#ql').innerHTML = txRows(found(mine())); } });
+const openSearch = () => searchSheet([['data-go="home"', 'Inici', 'Apartat'], ['data-go="inv"', 'Inversions', 'Apartat', 'carteres fons'], ['data-go="acc" data-sec="savings"', 'Estalvi', 'Comptes', 'compte interessos'], ['data-go="acc" data-sec="home"', 'Casa', 'Comptes', 'index preu habitatge ibi'], ['data-go="acc" data-sec="loans"', 'Préstecs', 'Comptes', 'hipoteca'], ['data-import', 'Importa moviments', 'Afegeix', 'extracte myinvestor trading 212 revolut'], ['data-gold', 'Afegeix or físic', 'Afegeix'], ['data-cushion', 'Coixí per a imprevistos', 'Estalvi'], ['data-versus', 'Avançar o estalviar?', 'Préstecs', 'hipoteca amortitzar'], ['data-copies', 'Còpies dels últims dies', 'Configuració', 'recuperar'], ['data-openset', 'Configuració', 'Avisos, sincronització, aspecte', 'qr bloqueig giny fosc clar inici']]);
 let rw = innerWidth; addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; render(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { update(); pull(); } });
 addEventListener('hashchange', joinFromLink);
 // Treu l'ampliació que hagi pogut quedar d'abans.
 if (matchMedia('(display-mode: standalone)').matches) $('meta[name=viewport]').content += ',maximum-scale=1';
 const mended = db.accounts.map(mendRate); if (mended.some((a, i) => a !== db.accounts[i])) { db.accounts = mended; save(); }
+on.update = update; { const saved = hooks.saved; hooks.saved = () => { saved?.(); dailyCopy(); }; } dailyCopy(); theme();
 guard(); render(); update().then(pull); joinFromLink(); openShared(); navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) {
   const sw = navigator.serviceWorker, had = !!sw.controller; let fresh = false;

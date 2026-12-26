@@ -2,8 +2,8 @@
 import { replay, series, mergePrices, sortTx, at, addDays, EPS } from './core.js';
 import { db, cache } from './store.js';
 export const fund = id => db.funds[id] || { name: '?', ccy: 'EUR' };
-let P = {};
-export const reset = () => { P = {}; };
+let P = {}, G = null;
+export const reset = () => { P = {}; G = null; };
 export const prices = f => P[f] ??= mergePrices(cache[f]?.p, fund(f).manual, db.txs, f);
 export const fxAt = (c, d) => {
   if (c === 'EUR') return 1;
@@ -60,6 +60,13 @@ function merged(txs, day) {
     by.forEach((s, i) => { while (ix[i] + 1 < s.length && s[ix[i] + 1].d <= d) ix[i]++; const x = s[ix[i]]; if (x) { o.value += x.value; o.cost += x.cost; o.gain += x.gain; if (x.d === d) o.flow += x.flow; } }); return o; });
 }
 
+/** Guany de cada moviment. D'una compra, el d'avui del que en queda, també si s'ha traspassat a un altre fons, més el que ja se'n va cobrar. D'una venda o un traspàs, el que portava guanyat aquell dia. */
+export function dealGain(t, day) {
+  if (!G) { G = {}; for (const p of new Set(db.txs.map(x => x.p))) { const st = replay(db.txs.filter(x => x.p === p)), add = (id, g) => { G[id] = (G[id] || 0) + g; };
+    for (const f in st.pos) { const q = quote(f, day); for (const l of st.pos[f].lots) add(l.id, l.n * q - l.cost); }
+    for (const s of st.sales) { for (const l of s.lots) add(l.id, l.gain); G['=' + s.id] = [s.gain, s.cost]; } for (const id in st.moves || {}) G['=' + id] = [st.moves[id].gain, st.moves[id].cost]; } }
+  const x = G['=' + t.id]; if (x) return { gain: x[0], cost: x[1] }; return { gain: G[t.id] ?? 0, cost: t.n * t.px * (t.fx || 1) + (t.fee || 0) };
+}
 /** Posició inicial sense data real (open: true). Amb open: 'saldo' se sap què hi havia aquell dia, però no quan es va comprar. */
 export const guessed = t => t.open === true;
 /** Els saldos inicials, valorats a mercat el dia que comencen: així el rendiment es compta des d'aquell dia. */

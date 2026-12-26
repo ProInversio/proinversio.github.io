@@ -35,7 +35,7 @@ function takeLots(st, t) {
   if (left > p.n + 1e-4) st.short.push(t.id);
   while (left > EPS && p.lots.length) {
     const l = p.lots[0], q = Math.min(l.n, left), c = l.cost * q / l.n;
-    out.push({ n: q, cost: c, d: l.d, fx: l.fx });
+    out.push({ n: q, cost: c, d: l.d, fx: l.fx, id: l.id });
     l.n -= q; l.cost -= c; left -= q; p.n -= q; p.cost -= c;
     if (l.n <= EPS) p.lots.shift();
   }
@@ -47,22 +47,22 @@ export function applyTx(st, t) {
   const fx = t.fx || 1, fee = t.fee || 0;
   if (t.t === 'buy') {
     const p = position(st, t.f), cost = t.n * t.px * fx + fee;
-    p.lots.push({ n: t.n, cost, d: t.d, fx }); p.n += t.n; p.cost += cost;
+    p.lots.push({ n: t.n, cost, d: t.d, fx, id: t.id }); p.n += t.n; p.cost += cost;
     st.invested += cost; st.flows.push([t.d, -cost]);
   } else if (t.t === 'sell') {
     const p = position(st, t.f), lots = takeLots(st, t);
     const sold = lots.reduce((a, l) => a + l.n, 0), cost = lots.reduce((a, l) => a + l.cost, 0);
     const got = sold * t.px * fx - fee;
     p.realized += got - cost; st.realized += got - cost;
-    st.sales.push({ d: t.d, f: t.f, n: sold, got, cost, gain: got - cost });
+    st.sales.push({ id: t.id, d: t.d, f: t.f, n: sold, got, cost, gain: got - cost, lots: lots.map(l => ({ id: l.id, gain: sold ? got * l.n / sold - l.cost : 0 })) });
     st.invested -= got; st.flows.push([t.d, got]);
   } else if (t.t === 'transfer') {
     // Traspàs entre fons: es conserven el cost i la data d'origen de cada lot.
     const lots = takeLots(st, t), out = lots.reduce((a, l) => a + l.n, 0);
-    const q = position(st, t.to.f);
+    const q = position(st, t.to.f), was = lots.reduce((a, l) => a + l.cost, 0); (st.moves ??= {})[t.id] = { cost: was, gain: out * t.px * fx - was };
     if (out > EPS) for (const l of lots) {
       const n = t.to.n * l.n / out;
-      q.lots.push({ n, cost: l.cost, d: l.d, fx: t.to.fx }); q.n += n; q.cost += l.cost;
+      q.lots.push({ n, cost: l.cost, d: l.d, fx: t.to.fx, id: l.id }); q.n += n; q.cost += l.cost;
     }
     q.lots.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
   }
@@ -125,7 +125,7 @@ export function xirr(flows) {
   return (lo + hi) / 2;
 }
 
-function cells(text) {
+export function cells(text) {
   if (text.includes('\t')) return text.split(/\r?\n/).map(l => l.split('\t').map(c => c.trim()));
   const semi = (text.match(/;/g) || []).length > (text.match(/,/g) || []).length;
   return text.split(/\r?\n/).map(l => {
@@ -206,10 +206,10 @@ export function due(rule, today) {
     if (++m > 12) { m = 1; y++; }
   }
 }
-export const REGIONS = ['Estats Units', 'Europa', 'Japó', 'Pacífic', 'Emergents', 'Global', 'Altres', 'Cripto'];
+export const REGIONS = ['Estats Units', 'Europa', 'Japó', 'Pacífic', 'Emergents', 'Global', 'Altres', 'Cripto', 'Or'];
 export const isCrypto = f => /^[A-Z0-9]+-(EUR|USD)$/.test(f?.symbol || '');
 export function guessRegion(n) {
-  for (const [re, r] of [[/bitcoin|ethereum|cr[iy]pto/i, 7], [/emerg/i, 2 + 2], [/pac[ií]fic/i, 3], [/japan|jap[oó]/i, 2], [/world|global|acwi|mund/i, 5], [/euro(pe|pa|zone|zona| ?stoxx)|emu\b/i, 1], [/\bu\.?s\.?\b|s&p|500|usa|america/i, 0]]) if (re.test(n)) return REGIONS[r];
+  for (const [re, r] of [[/bitcoin|ethereum|cr[iy]pto/i, 7], [/\bor\b|\bgold\b(?!man)/i, 8], [/emerg/i, 2 + 2], [/pac[ií]fic/i, 3], [/japan|jap[oó]/i, 2], [/world|global|acwi|mund/i, 5], [/euro(pe|pa|zone|zona| ?stoxx)|emu\b/i, 1], [/\bu\.?s\.?\b|s&p|500|usa|america/i, 0]]) if (re.test(n)) return REGIONS[r];
   return 'Altres';
 }
 

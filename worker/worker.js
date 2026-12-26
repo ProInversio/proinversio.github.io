@@ -1,6 +1,8 @@
 // ProInversió: servei de preus (Cloudflare Worker, pla gratuït).
 // Només llegeix valors públics de fons. No rep ni desa imports ni participacions.
 const ORIGINS = /^(https:\/\/proinversio\.github\.io|http:\/\/localhost:\d+)$/;
+// Solell (l'app de consum) només hi desa i en llegeix dades xifrades; no pot fer servir els preus ni els avisos.
+const SYNC_ONLY = 'https://solell-app.github.io', SYNC_PATHS = ['/sync-get', '/sync-put'];
 const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36', Accept: '*/*' };
 const Y = 'https://query1.finance.yahoo.com';
 const day = ts => new Date(ts * 1000).toISOString().slice(0, 10);
@@ -199,7 +201,7 @@ const PUSH_PATHS = ['/key', '/subscribe', '/unsubscribe', '/test', '/sync-get', 
 export default {
   async scheduled(ev, env, ctx) { ctx.waitUntil(daily(env)); },
   async fetch(req, env) {
-    const o = req.headers.get('Origin') || '', ok = ORIGINS.test(o), url = new URL(req.url), isPush = PUSH_PATHS.includes(url.pathname);
+    const o = req.headers.get('Origin') || '', url = new URL(req.url), ok = ORIGINS.test(o) || o === SYNC_ONLY && SYNC_PATHS.includes(url.pathname), isPush = PUSH_PATHS.includes(url.pathname);
     const h = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin', ...(ok && { 'Access-Control-Allow-Origin': o }) };
     const out = (s, b) => new Response(JSON.stringify(b), { status: s, headers: h });
     if (!ok) return out(403, { error: 'Origen no permès' });

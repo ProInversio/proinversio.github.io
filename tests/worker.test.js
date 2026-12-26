@@ -48,3 +48,9 @@ test('valor més nou d\'un pla de pensions', () => {
   const r = { prices: [['2026-12-16', 1000]], source: 'Y' }, n = (x, d = '2026-12-22') => addLatest(r, x, d).prices.length;
   assert.equal(n(p), 2); assert.equal(n(p, '2026-12-16'), 1); assert.equal(n(['2026-12-16', 1001]), 1); assert.equal(n(['2026-12-17', 100]), 1); assert.equal(n(null), 1);
 });
+test('Solell només pot fer servir la sincronització', async () => {
+  const env = { SUBS: kv() }, id = 'a'.repeat(43), O = 'https://solell-app.github.io', ask = (path, body, o = O) => worker.fetch(new Request('https://w' + path, { headers: { Origin: o, 'Content-Type': 'application/json' }, ...(body && { method: 'POST', body: JSON.stringify(body) }) }), env);
+  const r = await ask('/sync-put', { id, data: 'ab.cd' }); assert.equal(r.status, 200); assert.equal(r.headers.get('Access-Control-Allow-Origin'), O); assert.equal((await (await ask('/sync-get', { id })).json()).data, 'ab.cd');
+  for (const p of ['/prices?symbol=A', '/search?q=a', '/fx?ccy=USD', '/key']) assert.equal((await ask(p)).status, 403);
+  for (const p of ['/subscribe', '/test']) assert.equal((await ask(p, {})).status, 403); assert.equal((await ask('/sync-get', { id }, O + '.evil.example')).status, 403);
+});

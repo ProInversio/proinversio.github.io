@@ -1,7 +1,7 @@
 // Text dels avisos i alertes. El fan servir el service worker i l'app.
 import { db, cache, mirrorGet, mirrorPut } from './store.js';
 import { summary, gained, fund, importDue } from './calc.js';
-import { alerts } from './tools.js';
+import { alerts, payments } from './tools.js';
 import { addDays } from './core.js';
 import { money, signed, pct, date, num, theDay, ofDay } from './format.js';
 
@@ -23,6 +23,11 @@ export function maturities(day) {
   const days = new Date(day + 'T12:00:00Z').getUTCDay() === 1 ? [addDays(day, -2), addDays(day, -1), day] : [day];
   return db.accounts.filter(a => a.end).flatMap(a => days.includes(a.end) ? [`${a.name} ${a.end === day ? 'venç avui' : 'ja ha vençut'}`] : days.includes(addDays(a.end, -7)) ? [`${a.name} venç ${theDay(a.end, { day: 'numeric', month: 'long' })}`] : []);
 }
+/** Despeses amb data i revisions d'interès que arriben d'aquí tres dies (dilluns, també les del cap de setmana). */
+export function dues(day) {
+  const mon = new Date(day + 'T12:00:00Z').getUTCDay() === 1;
+  return payments(db, addDays(day, mon ? 1 : 3), addDays(day, 3)).filter(x => x.k === 'bill' || x.k === 'review').map(x => x.k === 'bill' ? `${x.name}${db.ui.hide ? '' : ` (${money(x.eur)})`} es paga ${theDay(x.d, { weekday: 'long', day: 'numeric' })}` : `Es revisa l'interès de ${x.name} ${theDay(x.d, { weekday: 'long', day: 'numeric' })}`);
+}
 /** Títol i text de l'avís segons el dia i la freqüència triada. */
 export async function compose(day) {
   const S = summary(db.txs, day), freq = db.ui.freq || 'd', wd = new Date(day + 'T12:00:00Z').getUTCDay(), lines = []; let title = 'ProInversió';
@@ -36,6 +41,6 @@ export async function compose(day) {
   if (freq.includes('m') && day.endsWith('-01')) period('Últim mes', addDays(addDays(day, -1).slice(0, 8) + '01', -1));
   if (freq.includes('w') && wd === 1) period('Última setmana', addDays(day, -7));
   const late = wd === 1 && importDue(day); if (late) lines.push(`Fa ${late} dies que no hi ha cap compra nova. Si n'has fet, importa l'extracte.`);
-  lines.unshift(...maturities(day).map(x => x + '.'), ...reminders(day).map(x => x + '.'), ...(await newAlerts()).map(x => x + '.'));
+  lines.unshift(...dues(day).map(x => x + '.'), ...maturities(day).map(x => x + '.'), ...reminders(day).map(x => x + '.'), ...(await newAlerts()).map(x => x + '.'));
   return { title, body: lines.join('\n') || 'Obre l\'app per veure el balanç d\'avui.' };
 }

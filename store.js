@@ -6,7 +6,7 @@ const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 export const HOUSE = 'Habitatge';
 export const uid = () => crypto.randomUUID().slice(0, 8);
 /** Llistes que es desen, amb la lletra que tenen a la sincronització. */
-const LISTS = { rules: 'r', goals: 'g', accounts: 'a', loans: 'l', costs: 'c', pend: 'o', bills: 'h', prefs: 'x', divs: 'd', notes: 'n', works: 'w' };
+const LISTS = { rules: 'r', goals: 'g', accounts: 'a', loans: 'l', costs: 'c', pend: 'o', bills: 'h', prefs: 'x', divs: 'd', notes: 'n', works: 'w', goods: 'b' };
 /** Codi d'una cartera compartida que només es mira: les dades d'aquest dispositiu no s'obren ni es toquen. */
 export const GUEST = globalThis.document && location.hash.match(/^#mira=([\w-]{22})$/)?.[1] || null;
 export const blank = () => ({ app: 'proinvest', v: 1, ports: [], funds: {}, txs: [], ...Object.fromEntries(Object.keys(LISTS).map(k => [k, []])), ui: { port: 'all', hide: false } });

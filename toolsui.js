@@ -7,6 +7,8 @@ import { lineChart } from './chart.js';
 import { esc, money, eur0, num, pct, date, dir, theDay, ofDay } from './format.js';
 import { accountSheet, startAccount, leaveAccount, cameFrom, advanceForm, loanFile } from './comptes.js';
 import { monthClose, milestones, weights, currencies } from './extres.js';
+import { goalDates, netFuture, liveOff } from './futur.js';
+import { paymentCalendar, reviewLoans, switchSheet, goodRow } from './pagaments.js';
 import { taxSummary, sellToday, losses } from './renda.js';
 import { heatmap, movers, allAtOnce, tracking, income, feeByFund } from './mapa.js';
 import { $, $$, sheet, view, today, colorOf, col, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, erasing, on, seg, legend, say, show, close, changed, term, WORDS, sinceNote } from './ui.js';
@@ -26,6 +28,8 @@ export const balance = (a, d = today()) => a.kind === HOUSE ? T.houseAt(a.bal, c
 export const isHome = a => a.kind === HOUSE;
 /** Diners en comptes, sense comptar-hi la casa. */
 export const cash = d => db.accounts.reduce((s, a) => isHome(a) ? s : s + balance(a, d), 0);
+/** Cotxe i altres béns. */
+export const things = (d = today()) => db.goods.reduce((s, g) => s + T.goodAt(g, d), 0);
 export const homes = () => db.accounts.reduce((s, a) => isHome(a) ? s + balance(a) : s, 0);
 export const debt = d => db.loans.reduce((s, l) => s + T.loanAt(l, d || today()), 0);
 /** Aportació mensual que ja està programada. */
@@ -206,11 +210,12 @@ export function loanSheet(id) {
   show(l.name, `<div class="row"><div><div class="k">Et queda per pagar</div><p class="mid" style="margin:0">${eur(left)}</p></div><button class="btn" data-editloan="${esc(l.id)}">Edita</button></div>
     ${v0 > 0 && first > 0 ? `<span class="meter"><i style="width:${Math.min(100, first / v0 * 100).toFixed(1)}%"></i></span><p class="note" style="margin-top:0">Has tornat el ${num(first / v0 * 100, 1)} % dels ${eur(v0)} que devies ${theDay(d0)}</p>` : ''}
     ${!rows ? '<div class="warn">Amb aquesta quota el préstec no s\'acabaria mai: no cobreix els interessos.</div>' : ''}
-    ${kv([['Quota mensual', eur(l.pay), `El dia ${l.day} de cada mes`], ['Interès anual (TIN)', `${num(l.rate, 2)} %`],
+    ${kv([['Quota mensual', eur(l.pay), `El dia ${l.day} de cada mes`], ['Interès anual (TIN)', `${num(l.rate, l.var ? 3 : 2)} %`, l.var ? `Variable: euríbor més ${num(l.var.plus, 2)} %. ${l.var.next < '9999' ? `Es revisa ${theDay(l.var.next)}` : ''}` : ''], l.seen && ['Última revisió', `${num(l.seen.from, 2)} → ${num(l.seen.rate, 2)} %`, `${date(l.seen.d)} · la quota ${l.seen.pay > l.seen.old ? 'va pujar' : 'va baixar'} de ${eur(l.seen.old)} a ${eur(l.seen.pay)}`],
       n && ['Pròxima quota', eur(n.pay), `${date(n.d)} · ${eur(n.i)} d'interessos i ${eur(n.c)} de capital`],
       end && ['Última quota', monthYear(end), `${p0.n === 1 ? 'Queda 1 quota' : `Queden ${p0.n} quotes`}`],
       end && ['Interessos que queden', eur(p0.interest), `En total encara pagaràs ${eur(left + p0.interest)}`],
       paid.length && ['Interessos ja pagats', eur(sum(paid, 'i')), `Des ${ofDay(d0)}, en ${paid.length === 1 ? '1 quota' : `${paid.length} quotes`}${done.some(r => r.set) ? '. No compta els mesos amb el saldo posat a mà' : ''}`]])}
+    ${left > 0 && p0 ? `<div class="acts" style="margin-top:12px"><button class="btn" data-varloan="${esc(l.id)}">${l.var ? 'Interès variable' : 'És a interès variable?'}</button><button class="btn" data-switch="${esc(l.id)}">Canviar d'hipoteca?</button></div>` : ''}${l.var?.next <= t ? '<div class="warn" style="margin:12px 0 0">Toca revisar l\'interès, però l\'euríbor d\'aquell mes encara no és publicat. Es farà sol quan surti.</div>' : ''}
     ${next.length > 1 ? '<h2 class="sp">Com baixarà</h2><div class="chart" id="lg"></div>' : ''}
     ${left > 0 && p0 ? `<h2 class="sp">I si avances diners?</h2><form id="lx"></form>` : ''}
     ${years.length ? `<h2 class="sp">Quadre d'amortització</h2><p class="note">Calculat amb la quota i l'interès d'ara. Pot variar uns cèntims respecte del quadre del banc.</p><div class="acts" style="margin:10px 0 14px"><button class="btn" id="lp">PDF</button><button class="btn" id="le2">Excel</button></div>${years.map(year).join('')}` : ''}`, loanBack);
@@ -231,16 +236,16 @@ export function loanForm(id) {
 export const fromWealth = () => sheet.open && !!$('[data-wealth],[data-up][data-tool=wealth]', sheet);
 export const stat = (k, v, c = '') => `<div><div class="k">${k}</div><div class="v ${c}">${v}</div></div>`;
 export function wealth() {
-  const S = summary(db.txs, today()), inv = db.ports.map((p, i) => ({ n: p.name, v: summary(db.txs.filter(t => t.p === p.id), today()).value, c: col(i) })), rows = [...inv, ...db.accounts.map((a, i) => ({ n: a.name, v: balance(a), c: col(inv.length + i), a }))], owe = debt(), tot = S.value + cash() + homes() - owe, pos = rows.filter(r => r.v > 0), sum = pos.reduce((a, r) => a + r.v, 0) || 1;
-  const extra = db.accounts.length + db.loans.length > 0;
+  const S = summary(db.txs, today()), inv = db.ports.map((p, i) => ({ n: p.name, v: summary(db.txs.filter(t => t.p === p.id), today()).value, c: col(i) })), rows = [...inv, ...db.accounts.map((a, i) => ({ n: a.name, v: balance(a), c: col(inv.length + i), a })), ...db.goods.map((g, i) => ({ n: g.name, v: T.goodAt(g, today()), c: col(inv.length + db.accounts.length + i), g }))], owe = debt(), tot = S.value + cash() + homes() + things() - owe, pos = rows.filter(r => r.v > 0), sum = pos.reduce((a, r) => a + r.v, 0) || 1;
+  const extra = db.accounts.length + db.loans.length + db.goods.length > 0;
   show('Tot el patrimoni', `<p class="mid" data-wealth>${eur(tot)}</p>${extra ? '<div id="tw"></div><h2 class="sp">Què tens i què deus</h2>' : ''}<div class="stack">${pos.map(r => `<div style="flex:${r.v};background:${r.c}"></div>`).join('')}</div>
-    <ul class="list">${rows.map(r => `<li>${r.a ? `<button class="item" data-account="${esc(r.a.id)}">` : '<div class="item">'}<span class="n"><span class="sw" style="background:${r.c}"></span>${esc(r.n)}</span><span class="r v">${eur(r.v)}</span><span class="s">${r.a ? about(r.a) : 'Cartera'}</span><span class="r s">${share(Math.max(0, r.v) / sum)}</span>${r.a ? '</button>' : '</div>'}</li>`).join('')}${db.loans.map(loanRow).join('')}</ul>
-    <div class="acts"><button class="btn p" data-account="+">Compte o casa</button><button class="btn" data-loan="+">Préstec</button></div>${extra ? '' : '<p class="note">Afegeix comptes, dipòsits o efectiu i els veuràs al costat dels fons. El saldo el poses tu: l\'app no es connecta a cap banc.</p>'}`);
+    <ul class="list">${rows.map(r => `<li>${r.a ? `<button class="item" data-account="${esc(r.a.id)}">` : r.g ? `<button class="item" data-good="${esc(r.g.id)}">` : '<div class="item">'}<span class="n"><span class="sw" style="background:${r.c}"></span>${esc(r.n)}</span><span class="r v">${eur(r.v)}</span><span class="s">${r.a ? about(r.a) : r.g ? 'Altres béns' : 'Cartera'}</span><span class="r s">${share(Math.max(0, r.v) / sum)}</span>${r.a || r.g ? '</button>' : '</div>'}</li>`).join('')}${db.loans.map(loanRow).join('')}</ul>
+    <div class="acts"><button class="btn p" data-account="+">Compte o casa</button><button class="btn" data-loan="+">Préstec</button><button class="btn" data-good="+">Cotxe o un altre bé</button></div>${extra ? '' : '<p class="note">Afegeix comptes, dipòsits o efectiu i els veuràs al costat dels fons. El saldo el poses tu: l\'app no es connecta a cap banc.</p>'}`);
   if (extra) netChart();
 }
 export function netHistory() {
   const t = today(), part = (k, x, at) => ({ k, name: x.name, from: x.bal[0][0], at });
-  return T.netPoints(history(backdate(db.txs, t), t), [...db.accounts.map(a => part(isHome(a) ? 'home' : 'cash', a, d => balance(a, d))), ...db.loans.map(l => part('loan', l, d => -T.loanAt(l, d)))], t);
+  return T.netPoints(history(backdate(db.txs, t), t), [...db.accounts.map(a => part(isHome(a) ? 'home' : 'cash', a, d => balance(a, d))), ...db.goods.map(g => ({ k: 'thing', name: g.name, from: g.d, at: d => T.goodAt(g, d) })), ...db.loans.map(l => part('loan', l, d => -T.loanAt(l, d)))], t);
 }
 /** Evolució del patrimoni net i d'on surt el canvi del període. */
 function netChart() {
@@ -249,15 +254,15 @@ function netChart() {
   let range = 'Max', all = !whole || whole >= addDays(t, -7);
   const names = l => l.map(esc).join(', '), draw = () => {
     const p = cut(all ? pts : pts.filter(x => x.d >= whole), range), a = p[0], b = p.at(-1), later = !all && pts[0].d < whole; if (!a) return;
-    const d = k => b[k] - a[k], came = k => k !== 'inv' && Object.keys(news).some(x => x > a.d && x <= b.d && (k === 'loan' ? db.loans : db.accounts.filter(y => isHome(y) === (k === 'home'))).some(y => y.bal[0][0] === x));
+    const d = k => b[k] - a[k], came = k => k !== 'inv' && Object.keys(news).some(x => x > a.d && x <= b.d && (k === 'loan' ? db.loans : k === 'thing' ? db.goods.map(g => ({ bal: [[g.d]] })) : db.accounts.filter(y => isHome(y) === (k === 'home'))).some(y => y.bal[0][0] === x));
     const row = (k, n, s) => pts.some(x => x[k]) && [n, sgn(d(k)), came(k) ? 'Inclou el que hi has afegit en aquest temps' : s, dir(d(k))];
     $('#tw').innerHTML = `<p class="note" style="font-size:16px"><b class="${dir(d('v'))}">${sgn(d('v'))}</b> des ${ofDay(a.d)}</p><div class="chart" id="tc"></div>
       ${Object.keys(news).some(x => x > a.d) ? '<p class="note">Cada punt és un dia que hi vas afegir un compte, la casa o un préstec: el salt no és cap guany ni cap pèrdua.</p>' : ''}
       <div style="margin-top:10px">${seg(['1M', '6M', '1A', 'Max'].map(k => [k, k]), range, 'wr', 'Període')}</div>
       ${later ? `<p class="note">Comença ${theDay(whole)}, quan hi vas afegir: ${names(news[whole])}.</p>` : ''}${whole > pts[0].d ? `<div class="acts" style="margin-top:8px"><button class="btn" id="wa">${all ? `Comença ${theDay(whole)}` : 'Mostra-ho des del principi'}</button></div>` : ''}
-      ${db.txs.some(guessed) ? EST : ''}<h2 class="sp">D'on surt el canvi</h2>${kv([row('inv', 'Inversions', `${sgn(d('gain'))} de guany i ${sgn(d('inv') - d('gain'))} d'aportacions`), row('cash', 'Estalvi', 'Ingressos, retirades i interessos'), row('home', 'Casa', 'Puja o baixa un cop per trimestre, amb l\'índex de preus'), row('loan', 'Préstecs', 'El que has anat tornant')])}`;
+      ${db.txs.some(guessed) ? EST : ''}<h2 class="sp">D'on surt el canvi</h2>${kv([row('inv', 'Inversions', `${sgn(d('gain'))} de guany i ${sgn(d('inv') - d('gain'))} d'aportacions`), row('cash', 'Estalvi', 'Ingressos, retirades i interessos'), row('home', 'Casa', 'Puja o baixa un cop per trimestre, amb l\'índex de preus'), row('thing', 'Altres béns', 'El que perden amb el temps'), row('loan', 'Préstecs', 'El que has anat tornant')])}`;
     lineChart($('#tc'), { pts: p, axis, marks: Object.keys(news).filter(x => x > a.d), label: 'Patrimoni net al llarg del temps', lines: [{ key: 'v', color: 'var(--s1)', area: true }],
-      tip: x => `<b>${eur(x.v)}</b><br>${[['inv', 'Inversions'], ['cash', 'Estalvi'], ['home', 'Casa'], ['loan', 'Préstecs']].filter(([k]) => x[k]).map(([k, n]) => `${n} ${eur(x[k])}<br>`).join('')}${news[x.d] && x.d > a.d ? `Afegit: ${names(news[x.d])}<br>` : ''}${date(x.d)}` });
+      tip: x => `<b>${eur(x.v)}</b><br>${[['inv', 'Inversions'], ['cash', 'Estalvi'], ['home', 'Casa'], ['thing', 'Altres béns'], ['loan', 'Préstecs']].filter(([k]) => x[k]).map(([k, n]) => `${n} ${eur(x[k])}<br>`).join('')}${news[x.d] && x.d > a.d ? `Afegit: ${names(news[x.d])}<br>` : ''}${date(x.d)}` });
     $$('[data-wr]').forEach(x => x.onclick = () => { range = x.dataset.wr; draw(); }); if ($('#wa')) $('#wa').onclick = () => { all = !all; draw(); };
   };
   draw();
@@ -317,13 +322,13 @@ function glossary() { show('Glossari', `<p class="note" style="margin-top:0">Qua
 export const TOOLS = [
   ['Entendre la cartera', [['movers', 'Qui ha guanyat i qui ha perdut', movers], ['heat', 'Mapa de colors', heatmap], ['months', 'Rendiment per mesos', months], ['origin', 'D\'on ve el guany', origin], ['real', 'Guany real, sense inflació', real], ['falls', 'Caigudes', falls], ['risk', 'Volatilitat', risk], ['compare', 'Compara fons', compare], ['tracking', 'Cada fons i el seu índex', tracking], ['lump', 'I si ho haguessis posat tot de cop?', allAtOnce], ['income', 'Dividends i interessos', income], ['weights', 'Com ha canviat el repartiment', weights], ['currencies', 'Quant depens de cada moneda', currencies], ['twins', 'Fons repetits', twins], ['companies', 'Empreses principals', companies], ['wrapped', 'Resum de l\'any', wrapped]]],
   ['Costos i impostos', [['fees', 'Comissions', fees], ['feefund', 'Què et costarà cada fons', feeByFund], ['tax', 'Resum per a la renda', taxSummary], ['selltoday', 'Si venguessis avui', sellToday], ['losses', 'Pèrdues pendents', losses], ['withdraw', 'Simula una retirada', withdraw], ['limit', 'Límit del pla de pensions', limit], ['files', 'Informe en PDF i Excel', files]]],
-  ['Planificar', [['goals', 'Objectius d\'estalvi', goals], ['future', 'Projecció a 5, 10 i 20 anys', future], ['whatif', 'Què passaria si…', whatIf], ['calendar', 'Calendari d\'aportacions', calendar]]],
-  ['Patrimoni', [['wealth', 'Tot el patrimoni', wealth], ['month', 'Tancament de mes', monthClose], ['miles', 'Fites', milestones]]],
+  ['Planificar', [['goals', 'Objectius d\'estalvi', goals], ['future', 'Projecció a 5, 10 i 20 anys', future], ['when', 'Quan arribaràs a cada fita', goalDates], ['netfuture', 'El teu patrimoni d\'aquí uns anys', netFuture], ['liveoff', 'Viure de les inversions', liveOff], ['whatif', 'Què passaria si…', whatIf], ['calendar', 'Calendari d\'aportacions', calendar]]],
+  ['Patrimoni', [['wealth', 'Tot el patrimoni', wealth], ['pays', 'Calendari de pagaments', paymentCalendar], ['switch', 'Canviar d\'hipoteca?', switchSheet], ['month', 'Tancament de mes', monthClose], ['miles', 'Fites', milestones]]],
   ['Ajuda', [['glossary', 'Glossari', glossary]]]
 ];
 export const openTool = k => TOOLS.flatMap(g => g[1]).find(t => t[0] === k)[2]();
 export function toolList() {
   const { idx, h } = data(), M = T.byMonth(idx), y = Object.keys(M).sort().at(-1), { now } = T.drawdown(idx), g = db.goals[0], hint = {
-    months: y && `${y}: ${pct(M[y].total)}`, falls: h.length > 1 && (now > -.0005 ? 'Al màxim' : pct(now)), goals: g && share(Math.min(1, goalValue(g) / g.target), 0), wealth: (db.accounts.length || db.loans.length) && eur(summary(db.txs, today()).value + cash() + homes() - debt()), limit: pensions().size && !db.txs.some(t => pensions().has(t.p) && lateOpen(t, today().slice(0, 4))) && eur(Math.max(0, T.PENSION_MAX - pensionPut(today().slice(0, 4)))) + ' lliures' };
+    months: y && `${y}: ${pct(M[y].total)}`, falls: h.length > 1 && (now > -.0005 ? 'Al màxim' : pct(now)), goals: g && share(Math.min(1, goalValue(g) / g.target), 0), wealth: (db.accounts.length || db.loans.length || db.goods.length) && eur(summary(db.txs, today()).value + cash() + homes() + things() - debt()), limit: pensions().size && !db.txs.some(t => pensions().has(t.p) && lateOpen(t, today().slice(0, 4))) && eur(Math.max(0, T.PENSION_MAX - pensionPut(today().slice(0, 4)))) + ' lliures' };
   return TOOLS.map(([n, l]) => `<section class="card"><h2>${n}</h2><ul class="list">${l.map(([k, t]) => `<li><button class="item tool" data-tool="${k}"><span class="n">${t}</span><span class="r s">${hint[k] || ''}</span></button></li>`).join('')}</ul></section>`).join('');
 }

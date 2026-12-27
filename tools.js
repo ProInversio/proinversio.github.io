@@ -120,14 +120,41 @@ export function netPoints(h, parts, to) {
   for (const p of parts) if (p.from <= to) { days.add(p.from); (news[p.from] ??= []).push(p.name); }
   let i = -1; for (const d of [...days].sort()) {
     while (h[i + 1]?.d <= d) i++;
-    const o = { d, inv: h[i]?.value || 0, gain: h[i]?.gain || 0, cash: 0, home: 0, loan: 0 }; for (const p of parts) if (p.from <= d) o[p.k] += p.at(d);
-    o.v = o.inv + o.cash + o.home + o.loan; pts.push(o);
+    const o = { d, inv: h[i]?.value || 0, gain: h[i]?.gain || 0, cash: 0, home: 0, thing: 0, loan: 0 }; for (const p of parts) if (p.from <= d) o[p.k] += p.at(d);
+    o.v = o.inv + o.cash + o.home + o.thing + o.loan; pts.push(o);
   }
   const big = p => { const o = pts.find(x => x.d === p.from); return o && Math.abs(p.at(p.from)) > .2 * (o.inv + o.cash + o.home); };
   return { pts, news, whole: parts.filter(big).map(p => p.from).sort().at(-1) || from };
 }
 /** Quota que acaba un deute en n mesos. */
 export const quota = (left, rate, n) => { const r = rate / 1200; return Math.ceil((r ? left * r / (1 - (1 + r) ** -n) : left / n) * 100 - 1e-6) / 100; };
+/** Valor d'un bé que en perd una part cada any (`down`, en %). */
+export const goodAt = (g, d) => d < g.d ? 0 : g.eur * (1 - (g.down || 0) / 100) ** ((dayNum(d) - dayNum(g.d)) / 365);
+const addMonths = (d, n) => { const y = +d.slice(0, 4), m = +d.slice(5, 7) - 1 + n, last = new Date(Date.UTC(y, m + 1, 0)); return `${last.getUTCFullYear()}-${String(last.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(+d.slice(8), last.getUTCDate())).padStart(2, '0')}`; };
+/** Aplica les revisions vençudes d'un préstec variable (`var`: { plus, months, ref, next }). euribor: [['AAAA-MM', %]…]. Torna el mateix préstec si no n'hi ha cap o encara no se sap l'euríbor. */
+export function reviewLoan(l, euribor, day) {
+  while (l.var?.next <= day) {
+    const { plus, months, ref, next } = l.var, m = addMonths(next.slice(0, 7) + '-01', -ref).slice(0, 7), e = euribor.find(x => x[0] === m), left = loanAt(l, next), p = loanPlan(l, next), v = { ...l.var, next: addMonths(next, months) };
+    if (!(left > 0)) return { ...l, var: { ...v, next: '9999-12-31' } }; if (!e || !p) return l;
+    const rate = Math.max(0, +(e[1] + plus).toFixed(3)); l = { ...l, was: [...(l.was || []).filter(w => w[0] < next), [next, l.rate, l.pay]], rate, pay: quota(left, rate, p.n), var: v, seen: { d: next, rate, from: l.rate, pay: quota(left, rate, p.n), old: l.pay } };
+  }
+  return l;
+}
+/** Què s'ha de pagar entre dos dies, amb les quotes, les despeses amb data, les aportacions i els venciments. */
+export function payments(db, from, to, label = f => f) {
+  const out = [];
+  for (const l of db.loans) { const p = loanPlan(l, from); if (p) p.pts.slice(1).forEach(([d], i) => { if (d <= to) out.push({ d, k: 'loan', name: l.name, eur: i === p.n - 1 ? cents(p.pts[i][1] * (1 + l.rate / 1200)) : l.pay }); }); if (l.var && l.var.next >= from && l.var.next <= to) out.push({ d: l.var.next, k: 'review', name: l.name }); }
+  for (const b of db.bills) if (b.on) for (let i = 0; i < 400; i++) { const d = addMonths(b.on, i * b.every); if (d > to) break; if (d >= from) out.push({ d, k: 'bill', name: b.name, eur: b.eur }); }
+  for (const r of db.rules) for (let m = from.slice(0, 7) + '-01'; m <= to; m = addMonths(m, 1)) { const d = addMonths(m.slice(0, 8) + '31', 0); const x = `${m.slice(0, 8)}${String(Math.min(r.day, +d.slice(8) || 28)).padStart(2, '0')}`; if (x >= from && x <= to && x >= r.from) out.push({ d: x, k: 'rule', name: label(r.f), eur: r.eur }); }
+  for (const a of db.accounts) if (a.end >= from && a.end <= to) out.push({ d: a.end, k: 'end', name: a.name });
+  return out.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+}
+/** Canviar un préstec per un altre a `rate` % i `n` quotes, amb unes despeses `cost` i `link` euros l'any de més. */
+export function switchLoan(l, d, rate, n, cost, link = 0) {
+  const now = loanPlan(l, d), left = loanAt(l, d), pay2 = quota(left, rate, n), x = { ...l, was: undefined, rate, pay: pay2, bal: [[d, left]] }, next = loanPlan(x, d), extra = link * next.n / 12, a = [], b = []; const run = (o, m, acc) => { let v = left; for (let i = 0; i < m; i++) { const q = pay(o, v); acc.push(q.i); v = q.left; } };
+  run({ ...l, was: undefined }, now.n, a); run(x, next.n, b); let gain = 0, back = cost > 0 ? null : 0; for (let i = 0; i < Math.max(a.length, b.length) && back == null; i++) { gain += (a[i] || 0) - (b[i] || 0) - (i < b.length ? link / 12 : 0); if (gain >= cost) back = i + 1; }
+  const save = now.interest - next.interest - extra - cost; if (save < 0) back = null; return { save, pay: pay2, now: now.interest, next: next.interest, cost, link: extra, months: next.n - now.n, back, when: back ? addMonths(d, back) : null };
+}
 /** Avança diners un dia: amb mode 'less' baixa la quota i s'acaba igual; amb 'soon' es manté i s'acaba abans. Torna { loan, before, after } o null si no es pot. */
 export function advance(l, d, eur, mode) {
   const left = loanAt(l, d), before = loanPlan(l, d); if (!before || !(eur > 0) || eur > left || d < l.bal.at(-1)[0]) return null;

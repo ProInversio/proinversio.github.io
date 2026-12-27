@@ -32,7 +32,7 @@ export function monthClose(m) {
 }
 
 /* ---------- Fites ---------- */
-const STEPS = [500, 1000, 2500, 5000, 7500, 10000, 15000, 20000, 25000, 30000, 40000, 50000, 75000, 100000, 150000, 200000, 250000, 300000, 400000, 500000, 750000, 1000000, 2000000, 5000000];
+export const STEPS = [500, 1000, 2500, 5000, 7500, 10000, 15000, 20000, 25000, 30000, 40000, 50000, 75000, 100000, 150000, 200000, 250000, 300000, 400000, 500000, 750000, 1000000, 2000000, 5000000];
 const GAINS = [100, 250, 500, 1000, 1500, 2000, 3000, 5000, 7500, 10000, 15000, 20000, 30000, 50000, 75000, 100000, 200000, 500000, 1000000];
 /** Fites superades (amb el primer dia) i la següent. pts: [[data, valor]] */
 export function steps(pts, list) { const now = pts.at(-1)?.[1] || 0, done = []; let i = 0; for (const [d, v] of pts) while (i < list.length && v >= list[i]) done.push([list[i++], d]); return { now, done, next: list.find(x => x > now && !done.some(y => y[0] === x)) || list.find(x => x > now) }; }

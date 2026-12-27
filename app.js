@@ -7,10 +7,11 @@ import { lineChart } from './chart.js';
 import { esc, money, eur0, num, signed, pct, date, dir, theDay, ofDay } from './format.js';
 import { VERSION } from './config.js';
 import { $, $$, sheet, view, today, col, colorOf, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, stamp, seg, show, close, on, changed, erasing, term, say, sinceNote, plain } from './ui.js';
-import { toolList, openTool, goalForm, accountForm, cashSheet, loanForm, loanSheet, cash, homes, debt, goalValue } from './toolsui.js';
+import { toolList, openTool, goalForm, accountForm, cashSheet, loanForm, loanSheet, cash, homes, things, debt, goalValue } from './toolsui.js';
 import { TABS, renderAccounts, accountSheet, billForm, cushionSheet, versusSheet, dueDeposits } from './comptes.js';
 import { closeMonth, newMilestone, goldSheet, brokerSheet, dailyCopy, copiesSheet, searchSheet } from './extres.js';
 import { divForm, noteForm, notesList, notesFor } from './mapa.js';
+import { variableForm, switchSheet, goodForm, workForm, reviewLoans, sweepFiles } from './pagaments.js';
 import { losses } from './renda.js';
 import { repeatSheet, pickBar, pickDelete, pickEdit } from './diari.js';
 import { parseBroker } from './brokers.js';
@@ -54,7 +55,7 @@ function draw() {
 const deposits = () => dueDeposits(today()).map(a => `<div class="warn row"><span><b>${esc(a.name)}</b> ${a.ended ? `va vèncer ${theDay(a.ended, { day: 'numeric', month: 'long' })} i ja no creix` : a.end === today() ? 'venç avui' : `venç ${theDay(a.end, { day: 'numeric', month: 'long' })}`}.</span><button class="btn" data-account="${esc(a.id)}">Obre'l</button></div>`).join('');
 function lateImport() { const n = Date.now() > (db.ui.laterImp || 0) && importDue(today()); return n ? `<div class="warn"><b>Fa ${n} dies que no hi ha cap compra nova.</b> Si n'has fet, importa l'extracte.<div class="acts"><button class="btn p" data-import>Importa'l</button><button class="btn" data-laterimp>Més tard</button></div></div>` : ''; }
 /** El que té data: interessos que canvien i dipòsits que vencen. */
-function tidy() { const l = db.accounts.map(a => rollAccount(a, today())); if (l.some((a, i) => a !== db.accounts[i])) { db.accounts = l; save(); } }
+function tidy() { const l = db.accounts.map(a => rollAccount(a, today())); if (l.some((a, i) => a !== db.accounts[i])) { db.accounts = l; save(); } reviewLoans(); }
 const START = `<div class="card empty"><h2>Comença la teva cartera</h2><p class="note">Crea'n una i afegeix-hi compres, o carrega una còpia que ja tinguis.</p>
       <div class="acts"><button class="btn p" data-newport>Crea una cartera</button><button class="btn" data-restore>Carrega una còpia</button></div></div>`;
 const opened = S => Object.keys(S.funds).filter(f => S.funds[f].n > EPS).sort((a, b) => S.funds[b].value - S.funds[a].value);
@@ -70,7 +71,7 @@ const homeList = () => { const l = (db.ui.home || []).filter(x => HOME[x[0]]), b
 /** El que creix l'estalvi cada dia amb els interessos posats, en euros. */
 const perDay = () => db.accounts.filter(a => a.kind !== HOUSE).reduce((s, a) => s + balanceAt(a.bal, addDays(today(), 1)) - balanceAt(a.bal, today()), 0);
 function renderHome() {
-  const S = summary(db.txs, today()), home = homes(), owe = debt(), saved = cash(), w = watched(), extra = db.accounts.length + db.loans.length > 0;
+  const S = summary(db.txs, today()), home = homes(), owe = debt(), saved = cash(), w = watched(), extra = db.accounts.length + db.loans.length + db.goods.length > 0;
   if (!db.ports.length && !extra && !w.length) { main.innerHTML = START; return; }
   const row = (at, n, s, v, r = '', c = '') => `<li><button class="item" ${at}><span class="n">${esc(n)}</span><span class="r v">${v}</span><span class="s">${s}</span><span class="r s ${c}">${r}</span></button></li>`;
   const live = db.loans.filter(l => loanLeft(l) > 0);
@@ -78,7 +79,7 @@ function renderHome() {
     inv: () => `<section class="card">${db.ports.length > 1 ? `<div class="item total"><h2>Total d'inversions</h2><b class="r">${eur(S.value)}</b><span class="s">Suma de les ${db.ports.length} carteres</span><span class="r s ${dir(S.day)}">${S.prev ? `${sgn(S.day)} · ${pct(S.day / S.prev)}` : ''}</span></div>` : '<h2>Inversions</h2>'}${db.ports.length ? `<ul class="list ${db.ports.length > 1 ? 'parts' : ''}">${db.ports.map(p => { const x = summary(db.txs.filter(t => t.p === p.id), today()), n = opened(x).length;
     return `<li><button class="item" data-go="inv" data-port="${esc(p.id)}"><span class="n">${esc(p.name)}</span><span class="r v">${eur(x.value)}</span>
       ${x.prev ? `<span class="s">Últim dia</span><span class="r s ${dir(x.day)}">${sgn(x.day)} · ${pct(x.day / x.prev)}</span>` : ''}${db.pend.some(o => o.p === p.id) ? `<span class="s">Compres en curs</span><span class="r s">${eur(pendSum(db.pend.filter(o => o.p === p.id)))}</span>` : ''}${x.cost ? `<span class="s">Guany total</span><span class="r s ${dir(x.gain)}">${sgn(x.gain)} · ${pct(x.gain / x.cost)}</span>` : `<span class="s">${n ? '' : 'Encara buida'}</span>`}</button></li>`; }).join('')}</ul>` : '<div class="acts"><button class="btn" data-newport>Crea una cartera</button></div>'}</section>`,
-    acc: () => `<section class="card"><h2>Comptes, casa i préstecs</h2>${extra ? `<ul class="list">${db.accounts.some(a => a.kind !== HOUSE) ? row('data-go="acc" data-sec="savings"', 'Estalvi', perDay() > .005 ? 'Interessos' : 'Sense interès posat', eur(saved), perDay() > .005 ? `${sgn(perDay())} al dia` : '', 'up') : ''}${home ? row('data-go="acc" data-sec="home"', 'Casa', 'Segons l\'índex de preus', eur(home)) : ''}${db.loans.length ? row('data-go="acc" data-sec="loans"', 'Préstecs', `${eur(live.reduce((s, l) => s + l.pay, 0))} al mes`, sgn(-owe)) : ''}
+    acc: () => `<section class="card"><h2>Comptes, casa i préstecs</h2>${extra ? `<ul class="list">${db.accounts.some(a => a.kind !== HOUSE) ? row('data-go="acc" data-sec="savings"', 'Estalvi', perDay() > .005 ? 'Interessos' : 'Sense interès posat', eur(saved), perDay() > .005 ? `${sgn(perDay())} al dia` : '', 'up') : ''}${home ? row('data-go="acc" data-sec="home"', 'Casa', 'Segons l\'índex de preus', eur(home)) : ''}${db.goods.length ? row('data-go="acc" data-sec="all"', 'Altres béns', db.goods.length === 1 ? esc(db.goods[0].name) : `${db.goods.length} béns`, eur(things())) : ''}${db.loans.length ? row('data-go="acc" data-sec="loans"', 'Préstecs', `${eur(live.reduce((s, l) => s + l.pay, 0))} al mes`, sgn(-owe)) : ''}
     ${row('data-tool="wealth"', 'Evolució del patrimoni', 'Gràfic i repartiment', '')}</ul>` : '<p class="note">Afegeix-hi l\'estalvi, la casa o la hipoteca i aquí dalt veuràs el patrimoni sencer.</p><div class="acts"><button class="btn" data-go="acc">Afegeix-los</button></div>'}</section>`,
     watch: () => `${w.length ? `<section class="card"><h2>Seguiment</h2><ul class="list">${w.slice(0, 4).map(f => { const c = change(f, 1), l = prices(f).at(-1); return row(`data-fund="${esc(f)}"`, fund(f).name, 'Últim dia', l ? `${num(l[1], 4, 2)} ${esc(fund(f).ccy)}` : '–', pct(c), dir(c)); }).join('')}</ul>${w.length > 4 ? `<div class="acts" style="margin-top:10px"><button class="btn" data-go="inv" data-port="watch">Mostra els ${w.length}</button></div>` : ''}</section>` : ''}`,
     goals: () => db.goals.length ? `<section class="card"><h2>Objectius</h2><ul class="list">${db.goals.map(g => { const v = goalValue(g); return `<li><button class="item" data-goal="${esc(g.id)}"><span class="n">${esc(g.name)}</span><span class="r v">${share(Math.min(1, v / g.target))}</span><span class="meter wide"><span style="width:${Math.min(100, v / g.target * 100)}%"></span></span><span class="s wide">${eur(v)} de ${eur(g.target)}</span></button></li>`; }).join('')}</ul></section>` : '',
@@ -704,7 +705,7 @@ document.addEventListener('click', e => {
   else if (d.by) { view.by = d.by; render(); } else if ('targets' in d) targetSheet(); else if ('rules' in d) rulesSheet(); else if (d.rule) ruleForm(d.rule);
   else if (d.fund) fundSheet(d.fund); else if (d.tx) txSheet(db.txs.find(t => t.id === d.tx));
   else if (d.addfor) txSheet(null, d.addfor); else if (d.editfund) fundForm(d.editfund);
-  else if (b.id === 'add') addSheet(); else if ('watchnew' in d) watchNew(); else if ('addtx' in d) txSheet(); else if ('import' in d) importSheet(); else if ('backup' in d) saveCopy(); else if (d.div) divForm(d.div); else if (d.note) noteForm(d.note); else if ('notes' in d) notesList(); else if ('losses' in d) losses();
+  else if (b.id === 'add') addSheet(); else if ('watchnew' in d) watchNew(); else if ('addtx' in d) txSheet(); else if ('import' in d) importSheet(); else if ('backup' in d) saveCopy(); else if (d.div) divForm(d.div); else if (d.note) noteForm(d.note); else if ('notes' in d) notesList(); else if ('losses' in d) losses(); else if (d.good) goodForm(d.good); else if (d.work) workForm(d.work); else if (d.varloan) variableForm(d.varloan); else if ('switch' in d) switchSheet(d.switch);
   else if ('repeat' in d) repeatSheet({ port: realPort(), settle, go, update }); else if ('pick' in d) { view.pick = view.pick ? null : new Set(); render(); } else if ('pickall' in d) { view.pick = new Set(view.pick.size ? [] : found(mine()).map(t => t.id)); render(); } else if ('pickdel' in d) pickDelete(); else if ('pickedit' in d) pickEdit(); else if ('laterimp' in d) { db.ui.laterImp = Date.now() + 14 * 864e5; save(); render(); }
   else if ('later' in d) { db.ui.later = Date.now() + 7 * 864e5; save(); render(); } else if ('restore' in d) restoreFile();
   else if (b.id === 'settings' || 'openset' in d) settingsSheet(); else if (b.id === 'hide') { db.ui.hide = !db.ui.hide; save(); render(); }
@@ -720,6 +721,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { up
 addEventListener('hashchange', joinFromLink);
 // Treu l'ampliació que hagi pogut quedar d'abans.
 if (matchMedia('(display-mode: standalone)').matches) $('meta[name=viewport]').content += ',maximum-scale=1';
+sweepFiles().catch(() => {});
 const mended = db.accounts.map(mendRate); if (mended.some((a, i) => a !== db.accounts[i])) { db.accounts = mended; save(); }
 on.update = update; { const saved = hooks.saved; hooks.saved = () => { saved?.(); dailyCopy(); }; } dailyCopy(); theme();
 guard(); render(); update().then(pull); joinFromLink(); openShared(); navigator.storage?.persist?.();

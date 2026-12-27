@@ -5,7 +5,8 @@ import * as T from './tools.js';
 import { lineChart } from './chart.js';
 import { esc, eur0, num, pct, date, dir, money, theDay, ofDay } from './format.js';
 import { $, $$, sheet, view, today, eur, sgn, seg, show, close, say, toast, on, erasing, changed } from './ui.js';
-import { kv, stat, field, axis, share, balance, isHome, cash, homes, debt, about, accountRow, loanRow, monthYear, loanSheet, accountForm, wealth, fromWealth } from './toolsui.js';
+import { worksCard, goodRow } from './pagaments.js';
+import { kv, stat, field, axis, share, balance, isHome, cash, homes, things, debt, about, accountRow, loanRow, monthYear, loanSheet, accountForm, wealth, fromWealth } from './toolsui.js';
 
 export const TABS = [['all', 'Tot'], ['savings', 'Estalvi'], ['home', 'Casa'], ['loans', 'Préstecs']];
 const savings = () => db.accounts.filter(a => !isHome(a)), houses = () => db.accounts.filter(isHome), sum = (l, f) => l.reduce((s, x) => s + f(x), 0);
@@ -22,12 +23,12 @@ const paying = () => db.loans.filter(l => T.loanAt(l, today()) > 0);
 /** Préstec amb què es va comprar un habitatge: el que s'ha triat o, si no s'ha dit res, el que es diu hipoteca. */
 const mortgages = h => db.loans.filter(l => l.home === h.id || l.home === undefined && houses()[0] === h && /hipotec/i.test(l.name));
 export function billForm(id) {
-  const b = db.bills.find(x => x.id === id) || { name: '', eur: null, every: 12 };
+  const b = db.bills.find(x => x.id === id) || { name: '', eur: null, every: 12 }, nextOn = b.on && T.payments({ ...db, loans: [], rules: [], accounts: [], bills: [b] }, today(), addDays(today(), 370))[0]?.d;
   show(b.id ? 'Edita la despesa' : 'Despesa de la casa', `<form id="bf"><label>Nom<input name="name" list="bn" value="${esc(b.name)}" placeholder="IBI, comunitat…" required autocomplete="off"><datalist id="bn">${['IBI', 'Comunitat', 'Assegurança de la llar', 'Assegurança de vida', 'Taxa de residus', 'Manteniment'].map(x => `<option>${x}</option>`).join('')}</datalist></label>
-    <div class="two">${field('eur', 'Import (€)', b.eur, 'required')}<label>Es paga<select name="every">${Object.entries(EVERY).map(([k, n]) => `<option value="${k}" ${+k === b.every ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div><p class="note">La quota de la hipoteca no cal posar-la: ja la compta el préstec.</p>
+    <div class="two">${field('eur', 'Import (€)', b.eur, 'required')}<label>Es paga<select name="every">${Object.entries(EVERY).map(([k, n]) => `<option value="${k}" ${+k === b.every ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div><label>Pròxim cobrament (opcional)<input type="date" name="on" value="${nextOn || ''}"></label><p class="note">Amb la data, surt al calendari de pagaments i te n'aviso tres dies abans.</p><p class="note">La quota de la hipoteca no cal posar-la: ja la compta el préstec.</p>
     <p class="err" role="alert" hidden></p><div class="acts">${b.id ? '<button type="button" class="btn d" id="bd">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>`);
   $('#bf').onsubmit = e => { e.preventDefault(); const F = e.target.elements, v = parseEur(F.eur.value); if (!(v > 0)) return say('L\'import ha de ser més gran que zero.');
-    const o = { id: b.id || uid(), name: F.name.value.trim(), eur: v, every: +F.every.value }; db.bills = b.id ? db.bills.map(x => x.id === o.id ? o : x) : [...db.bills, o]; changed('Desat'); };
+    const o = { id: b.id || uid(), name: F.name.value.trim(), eur: v, every: +F.every.value, ...(F.on.value && { on: F.on.value }) }; db.bills = b.id ? db.bills.map(x => x.id === o.id ? o : x) : [...db.bills, o]; changed('Desat'); };
   if (b.id) $('#bd').onclick = () => { const undo = erasing(() => { db.bills = db.bills.filter(x => x.id !== b.id); }); changed('Despesa esborrada', undo); };
 }
 function billsCard() {
@@ -81,7 +82,7 @@ function housePage() {
     <section class="card"><div class="row"><h2>Evolució segons l'índex</h2></div><div class="chart" id="hc${i}"></div><div style="margin-top:10px">${seg(Object.entries(RANGE).map(([k, [n]]) => [k, n]), view.hr || '5A', 'hr', 'Període')}</div><div id="hs${i}"></div>
       <p class="note">El punt marca el valor que vas posar. ${last ? `L'última dada de l'índex és ${ofDay(last[0], { month: 'long', year: 'numeric' })}. ` : ''}Abans del punt es veu com s'ha mogut el mercat de segona mà a Catalunya, no el que valia casa teva.</p>
       <div class="acts" style="margin-top:12px"><button class="btn" data-editaccount="${esc(h.id)}">Edita el valor</button></div></section>
-    ${card('La part que ja és teva', M.length ? share(Math.max(0, mine) / v) : '', M.length ? `<p class="mid">${eur(mine)}</p><div class="meter"><div style="width:${Math.max(0, Math.min(100, mine / v * 100))}%"></div></div><p class="note" style="margin-top:0">El que val la casa menys els ${eur(owe)} que en queden per pagar${ends && owe ? `. Serà tota teva el ${monthYear(ends)}` : ''}.</p>` : `<p class="note">${db.loans.length ? 'Cap préstec és d\'aquesta casa. Si en tens la hipoteca, obre-la, prem Edita i tria-hi la casa.' : 'Afegeix la hipoteca i veuràs quina part de la casa ja has pagat.'}</p>`, M.length || db.loans.length ? '' : '<button class="btn" data-loan="+">Afegeix la hipoteca</button>')}`; }).join('') + billsCard() + `<div class="acts" style="margin:0 0 14px"><button class="btn" data-account="+home">Afegeix un altre habitatge</button></div>`;
+    ${card('La part que ja és teva', M.length ? share(Math.max(0, mine) / v) : '', M.length ? `<p class="mid">${eur(mine)}</p><div class="meter"><div style="width:${Math.max(0, Math.min(100, mine / v * 100))}%"></div></div><p class="note" style="margin-top:0">El que val la casa menys els ${eur(owe)} que en queden per pagar${ends && owe ? `. Serà tota teva el ${monthYear(ends)}` : ''}.</p>` : `<p class="note">${db.loans.length ? 'Cap préstec és d\'aquesta casa. Si en tens la hipoteca, obre-la, prem Edita i tria-hi la casa.' : 'Afegeix la hipoteca i veuràs quina part de la casa ja has pagat.'}</p>`, M.length || db.loans.length ? '' : '<button class="btn" data-loan="+">Afegeix la hipoteca</button>')}`; }).join('') + billsCard() + `<div class="acts" style="margin:0 0 14px"><button class="btn" data-account="+home">Afegeix un altre habitatge</button></div>` + worksCard();
 }
 function drawHouses() {
   houses().forEach((h, i) => {
@@ -95,7 +96,7 @@ function loansPage() {
   const t = today(); if (!db.loans.length) return card('Préstecs', '', '<p class="note">Hipoteca, cotxe o diners que deus. El que queda per pagar baixa sol cada mes.</p>', '<button class="btn p" data-loan="+">Afegeix un préstec</button>');
   const P = db.loans.map(x => T.loanPlan(x, t)), ok = P.filter(Boolean), end = ok.map(p => p.end).sort().at(-1), start = sum(db.loans, l => l.bal[0][1]);
   return `${hero('Et queda per pagar', eur(debt()), start > debt() ? `Ja has tornat ${eur(start - debt())}` : '')}
-    <section class="card"><div class="stats" style="margin-top:0">${stat('Pagues cada mes', eur(sum(paying(), x => x.pay)))}${stat('Interessos que queden', eur(sum(ok, p => p.interest)))}${ok.length === P.length && debt() ? stat('Última quota', monthYear(end)) : ''}</div><ul class="list">${db.loans.map(loanRow).join('')}</ul><div class="acts" style="margin-top:12px"><button class="btn" data-loan="+">Afegeix un préstec</button>${debt() ? '<button class="btn" data-versus>Avançar o estalviar?</button>' : ''}</div></section>
+    <section class="card"><div class="stats" style="margin-top:0">${stat('Pagues cada mes', eur(sum(paying(), x => x.pay)))}${stat('Interessos que queden', eur(sum(ok, p => p.interest)))}${ok.length === P.length && debt() ? stat('Última quota', monthYear(end)) : ''}</div><ul class="list">${db.loans.map(loanRow).join('')}</ul><div class="acts" style="margin-top:12px"><button class="btn" data-loan="+">Afegeix un préstec</button>${debt() ? '<button class="btn" data-versus>Avançar o estalviar?</button><button class="btn" data-switch>Canviar d\'hipoteca?</button>' : ''}</div></section>
     ${loanPoints() ? '<section class="card"><h2>Com baixarà el deute</h2><div class="chart" id="lc"></div><p class="note">Amb les quotes d\'ara i sense avançar diners.</p></section>' : ''}`;
 }
 function loanPoints() {
@@ -103,15 +104,16 @@ function loanPoints() {
   for (let y = +t.slice(0, 4), m = +t.slice(5, 7), d = t; ;) { lp.push({ d, v: sum(ok, p => at(p.pts, d)?.[1] || 0) }); if (d >= end) break; if (++m > 12) { m = 1; y++; } d = `${y}-${String(m).padStart(2, '0')}-28`; } return lp;
 }
 function allPage() {
-  const s = cash(), h = homes(), owe = debt(), max = Math.max(s, h, owe), year = sum(savings(), a => T.yearly(a.bal, today())), go = (k, n, v, sub, r) => `<li><button class="item" data-acc="${k}"><span class="n">${n}</span><span class="r v">${v}</span><span class="s">${sub}</span><span class="r s">${r}</span></button></li>`;
-  if (!db.accounts.length && !db.loans.length && !db.bills.length) return savingsPage() + housePage() + loansPage();
-  return `${hero(owe ? 'Comptes i casa, menys préstecs' : 'Comptes i casa', eur(s + h - owe))}
-    <section class="card"><h2>Què tens i què deus</h2>${savings().length ? bar('Estalvi', s, max, 'var(--s1)') : ''}${h ? bar('Casa', h, max, 'var(--f3)') : ''}${owe ? bar('Préstecs', -owe, max, 'var(--f8)') : ''}</section>
+  const s = cash(), h = homes(), g = things(), owe = debt(), max = Math.max(s, h, g, owe), year = sum(savings(), a => T.yearly(a.bal, today())), go = (k, n, v, sub, r) => `<li><button class="item" data-acc="${k}"><span class="n">${n}</span><span class="r v">${v}</span><span class="s">${sub}</span><span class="r s">${r}</span></button></li>`;
+  if (!db.accounts.length && !db.loans.length && !db.bills.length && !db.goods.length) return savingsPage() + housePage() + loansPage();
+  return `${hero(owe ? 'Comptes i casa, menys préstecs' : 'Comptes i casa', eur(s + h + g - owe))}
+    <section class="card"><h2>Què tens i què deus</h2>${savings().length ? bar('Estalvi', s, max, 'var(--s1)') : ''}${h ? bar('Casa', h, max, 'var(--f3)') : ''}${g ? bar('Altres béns', g, max, 'var(--f2)') : ''}${owe ? bar('Préstecs', -owe, max, 'var(--f8)') : ''}</section>
     <section class="card"><h2>Apartats</h2><ul class="list">${go('savings', 'Estalvi', savings().length ? eur(s) : '', savings().length ? `${savings().length === 1 ? '1 compte' : `${savings().length} comptes`}` : 'Encara no n\'hi ha', year > .005 ? `${sgn(year)} l'any` : '')}
       ${go('home', 'Casa', h ? eur(h) : '', houses().length ? 'Segons l\'índex de preus' : 'Encara no hi és', h && houses().some(x => mortgages(x).length) ? `${share(Math.max(0, h - sum(houses().flatMap(mortgages), l => T.loanAt(l, today()))) / h, 0)} teva` : '')}
       ${go('loans', 'Préstecs', db.loans.length ? sgn(-owe) : '', db.loans.length ? `${eur(sum(paying(), x => x.pay))} al mes` : 'Encara no n\'hi ha', '')}</ul></section>
     ${paying().length || db.bills.length || year > .005 ? card('Cada mes', '', kv([paying().length && ['Quotes dels préstecs', sgn(-sum(paying(), x => x.pay))], db.bills.length && ['Despeses de la casa', sgn(-billsMonth())], year > .005 && ['Interessos de l\'estalvi', sgn(year / 12), 'De mitjana', 'up']])) : ''}
-    <section class="card"><ul class="list"><li><button class="item tool" data-tool="wealth"><span class="n">Evolució del patrimoni</span><span class="r s">Gràfic i repartiment</span></button></li><li><button class="item tool" data-tool="month"><span class="n">Tancament de mes</span><span class="r s">Aportat, guanyat i tornat</span></button></li></ul></section>`;
+    ${card('Cotxe i altres béns', g ? eur(g) : '', db.goods.length ? `<ul class="list">${db.goods.map(goodRow).join('')}</ul>` : '<p class="note">El cotxe, la moto… Perden valor cada any, i així el patrimoni és més real.</p>', '<button class="btn" data-good="+">Afegeix un bé</button>')}
+    <section class="card"><ul class="list"><li><button class="item tool" data-tool="pays"><span class="n">Calendari de pagaments</span><span class="r s">Quotes, despeses i venciments</span></button></li><li><button class="item tool" data-tool="wealth"><span class="n">Evolució del patrimoni</span><span class="r s">Gràfic i repartiment</span></button></li><li><button class="item tool" data-tool="month"><span class="n">Tancament de mes</span><span class="r s">Aportat, guanyat i tornat</span></button></li></ul></section>`;
 }
 export function renderAccounts() {
   const k = view.acc || 'all'; $('#main').innerHTML = { all: allPage, savings: savingsPage, home: housePage, loans: loansPage }[k]();

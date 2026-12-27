@@ -560,7 +560,7 @@ function settingsSheet() {
     <h2 style="margin-top:20px">Còpia de seguretat</h2><p class="note">Un fitxer amb totes les dades, per guardar-lo on vulguis.</p>
     <div class="acts"><button class="btn p" id="exp">Desa una còpia</button><button class="btn" data-restore>Carrega una còpia</button><button class="btn" data-copies>Còpies dels últims dies</button></div>
     <h2 class="sp">Avisos</h2><div id="pu"></div>
-    <h2 class="sp">Giny per a Android</h2><p class="note">El valor i el guany del dia a la pantalla d'inici. Fa servir la sincronització xifrada per saber què tens.</p><div class="acts"><a class="btn" href="giny.apk" download>1. Baixa el giny</a><button class="btn" id="gi">2. Connecta'l</button></div>
+    <h2 class="sp">Giny per a Android</h2><p class="note">Totes les inversions, una cartera o el patrimoni net a la pantalla d'inici. En pots posar més d'un. Fa servir la sincronització xifrada per saber què tens.</p><div class="acts"><a class="btn" href="giny.apk" download>1. Baixa el giny</a><button class="btn" id="gi">2. Connecta'l</button></div>
     <p class="note" style="margin-top:22px">Versió ${VERSION}. Els valors dels fons són orientatius i es publiquen un cop per dia hàbil.</p>`);
   pushPanel(); syncPanel(); lockPanel($('#lb')); homePanel();
   // El navegador només obre el giny just després d'un toc: si cal activar la sincronització, es demana un segon toc.

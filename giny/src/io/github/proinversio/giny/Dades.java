@@ -35,6 +35,8 @@ final class Dades {
     String data = "";
     /** Guany de cada dia dels últims tres mesos, separat per comes. */
     String corba = "";
+    /** Per dia: { guany, valor }. */
+    TreeMap<String, double[]> valors = new TreeMap<>();
     private static final int DIES = 92;
 
     private static byte[] sha(String s) throws Exception { return MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8")); }
@@ -44,8 +46,9 @@ final class Dades {
         c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(sha("proinvest-key:" + codi), "AES"), new GCMParameterSpec(128, Base64.getUrlDecoder().decode(p[0])));
         return new String(c.doFinal(Base64.getUrlDecoder().decode(p[1])), "UTF-8");
     }
-    private static String demana(String cami, String cos) throws IOException {
-        HttpURLConnection h = (HttpURLConnection) new URL(SERVEI + cami).openConnection();
+    private static String demana(String cami, String cos) throws IOException { return obre(SERVEI + cami, cos); }
+    private static String obre(String url, String cos) throws IOException {
+        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
         try {
             h.setConnectTimeout(15000); h.setReadTimeout(30000); h.setRequestProperty("Origin", "https://proinversio.github.io");
             if (cos != null) { h.setRequestMethod("POST"); h.setDoOutput(true); h.getOutputStream().write(cos.getBytes("UTF-8")); }
@@ -100,13 +103,15 @@ final class Dades {
     }
     private static ArrayDeque<Lot> cua(Map<String, ArrayDeque<Lot>> m, String k) { ArrayDeque<Lot> q = m.get(k); if (q == null) { q = new ArrayDeque<>(); m.put(k, q); } return q; }
 
-    private static TreeMap<String, Double> preus(String cami) throws Exception {
-        JSONArray a = new JSONObject(demana(cami, null)).getJSONArray("prices"); TreeMap<String, Double> m = new TreeMap<>();
+    /** Els preus ja baixats es guarden a `memo`: uns quants ginys poden fer servir els mateixos fons. */
+    private static TreeMap<String, Double> preus(String cami, Map<String, TreeMap<String, Double>> memo) throws Exception {
+        if (memo.containsKey(cami)) return memo.get(cami); JSONArray a = new JSONObject(demana(cami, null)).getJSONArray("prices"); TreeMap<String, Double> m = new TreeMap<>(); memo.put(cami, m);
         for (int i = 0; i < a.length(); i++) m.put(a.getJSONArray(i).getString(0), a.getJSONArray(i).getDouble(1)); return m;
     }
     private static double en(TreeMap<String, Double> m, String d) { Map.Entry<String, Double> e = m.floorEntry(d); return (e != null ? e : m.firstEntry()).getValue(); }
 
-    static Dades calcula(JSONObject rec) throws Exception {
+    static Dades calcula(JSONObject rec) throws Exception { return calcula(rec, new HashMap<String, TreeMap<String, Double>>()); }
+    static Dades calcula(JSONObject rec, Map<String, TreeMap<String, Double>> memo) throws Exception {
         Dades r = new Dades(); Calendar c = Calendar.getInstance(); c.add(Calendar.DAY_OF_MONTH, -DIES - 10); String des = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.getTime()), avui = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
         c.add(Calendar.DAY_OF_MONTH, 10); String inici = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.getTime()); Map<String, TreeMap<String, Double>> tots = new HashMap<>(), divises = new HashMap<>(); TreeSet<String> dies = new TreeSet<>();
         for (Iterator<String> it = rec.keys(); it.hasNext(); ) { String k = it.next(); if (k.startsWith("c:")) r.despeses += rec.getJSONObject(k).optDouble("eur", 0); }
@@ -115,9 +120,9 @@ final class Dades {
         for (Map.Entry<String, Posicio> e0 : ara0.entrySet()) {
             Posicio p = e0.getValue();
             TreeMap<String, Double> fx = new TreeMap<>(); fx.put(avui, 1.0);
-            if (!p.divisa.equals("EUR")) { if (!canvis.containsKey(p.divisa)) canvis.put(p.divisa, preus("/fx?ccy=" + p.divisa + "&from=" + des)); fx = canvis.get(p.divisa); }
+            if (!p.divisa.equals("EUR")) { if (!canvis.containsKey(p.divisa)) canvis.put(p.divisa, preus("/fx?ccy=" + p.divisa + "&from=" + des, memo)); fx = canvis.get(p.divisa); }
             TreeMap<String, Double> m = null;
-            if (!p.isin.isEmpty() || !p.simbol.isEmpty()) try { m = preus("/prices?symbol=" + URLEncoder.encode(p.simbol, "UTF-8") + "&isin=" + URLEncoder.encode(p.isin, "UTF-8") + "&from=" + des); } catch (IOException e) { if (p.propis.isEmpty()) throw e; }
+            if (!p.isin.isEmpty() || !p.simbol.isEmpty()) try { m = preus("/prices?symbol=" + URLEncoder.encode(p.simbol, "UTF-8") + "&isin=" + URLEncoder.encode(p.isin, "UTF-8") + "&from=" + des, memo); } catch (IOException e) { if (p.propis.isEmpty()) throw e; }
             boolean mercat = m != null && !m.isEmpty(); if (!mercat) m = p.propis; tots.put(e0.getKey(), m); divises.put(e0.getKey(), fx); if (mercat) dies.addAll(m.tailMap(inici).keySet());
             double ara = p.n * m.lastEntry().getValue() * en(fx, avui); r.valor += ara; r.cost += p.cost;
             if (mercat && m.size() > 1) {
@@ -125,7 +130,7 @@ final class Dades {
                 r.dia += canvi; r.anterior += ara - canvi; if (d1.compareTo(r.data) > 0) r.data = d1;
             }
         }
-        r.corba = corba(rec, dies, tots, divises);
+        r.valors = corba(rec, dies, tots, divises); r.corba = text(r.valors, 0);
         return r;
     }
     /** Participacions entrades després del valor anterior i el que han guanyat des del preu que es va pagar. Mateix càlcul que l'app. */
@@ -140,24 +145,47 @@ final class Dades {
         return new double[] {n, g};
     }
     /** El guany de cada dia amb el que hi havia aleshores. Els fons que ja s'han venut o traspassat es valoren amb l'últim preu apuntat. */
-    private static String corba(JSONObject rec, TreeSet<String> dies, Map<String, TreeMap<String, Double>> tots, Map<String, TreeMap<String, Double>> divises) throws Exception {
-        StringBuilder b = new StringBuilder(); List<JSONObject> comissions = new ArrayList<>();
-        for (Iterator<String> it = rec.keys(); it.hasNext(); ) { String k = it.next(); if (k.startsWith("c:")) comissions.add(rec.getJSONObject(k)); }
+    private static TreeMap<String, double[]> corba(JSONObject rec, TreeSet<String> dies, Map<String, TreeMap<String, Double>> tots, Map<String, TreeMap<String, Double>> divises) throws Exception {
+        TreeMap<String, double[]> r = new TreeMap<>(); List<JSONObject> comissions = new ArrayList<>(), dividends = new ArrayList<>();
+        for (Iterator<String> it = rec.keys(); it.hasNext(); ) { String k = it.next(); if (k.startsWith("c:")) comissions.add(rec.getJSONObject(k)); else if (k.startsWith("d:")) dividends.add(rec.getJSONObject(k)); }
         for (String d : dies) {
-            double g = 0; Map<String, Posicio> h = posicions(rec, d); if (h.isEmpty()) continue;
+            double g = 0, valor = 0; Map<String, Posicio> h = posicions(rec, d); if (h.isEmpty()) continue;
             for (Map.Entry<String, Posicio> e : h.entrySet()) {
                 Posicio p = e.getValue(); TreeMap<String, Double> m = tots.get(e.getKey()), fx = divises.get(e.getKey()); if (m == null) m = p.propis;
-                if (fx == null && !p.divisa.equals("EUR")) return "";
-                g += p.n * en(m, d) * (fx == null ? 1 : en(fx, d)) - p.cost;
+                if (fx == null && !p.divisa.equals("EUR")) return new TreeMap<>();
+                double v = p.n * en(m, d) * (fx == null ? 1 : en(fx, d)); valor += v; g += v - p.cost;
             }
             for (JSONObject c : comissions) if (c.optString("d").compareTo(d) <= 0) g -= c.optDouble("eur", 0);
-            if (b.length() > 0) b.append(','); b.append(Math.round(g * 100) / 100.0);
+            for (JSONObject c : dividends) if (c.optString("d").compareTo(d) <= 0) g += c.optDouble("eur", 0);
+            r.put(d, new double[] {g, valor});
         }
-        return b.toString();
+        return r;
     }
-    /** null si el codi ja no té dades. */
-    static Dades baixa(String codi) throws Exception {
+    private static String text(TreeMap<String, double[]> m, int i) { StringBuilder b = new StringBuilder(); for (double[] v : m.values()) { if (b.length() > 0) b.append(','); b.append(Math.round(v[i] * 100) / 100.0); } return b.toString(); }
+
+    /** Només el que és d'una cartera. */
+    static JSONObject cartera(JSONObject rec, String id) throws Exception {
+        JSONObject r = new JSONObject(); for (Iterator<String> it = rec.keys(); it.hasNext(); ) { String k = it.next(); if (k.startsWith("f:") || k.equals("p:" + id) || "tcd".indexOf(k.charAt(0)) >= 0 && rec.getJSONObject(k).optString("p").equals(id)) r.put(k, rec.get(k)); } return r;
+    }
+    static JSONObject noms(JSONObject rec) throws Exception { JSONObject r = new JSONObject(); for (Iterator<String> it = rec.keys(); it.hasNext(); ) { String k = it.next(); if (k.startsWith("p:")) r.put(k.substring(2), rec.getJSONObject(k).optString("name")); } return r; }
+    private static TreeMap<String, Double> habitatge() {
+        TreeMap<String, Double> m = new TreeMap<>();
+        try {
+            JSONArray a = new JSONObject(obre("https://servicios.ine.es/wstempus/js/ES/DATOS_SERIE/IPV1387?nult=200", null)).getJSONArray("Data");
+            for (int i = 0; i < a.length(); i++) { JSONObject o = a.getJSONObject(i); int q = o.optInt("FK_Periodo") - 19; if (q >= 0 && q < 4 && o.optDouble("Valor", 0) > 0) m.put(o.getInt("Anyo") + "-" + new String[] {"03-31", "06-30", "09-30", "12-31"}[q], o.getDouble("Valor")); }
+        } catch (Exception e) { return null; } return m;
+    }
+    /** Patrimoni net: inversions, comptes, casa i altres béns menys préstecs. `inv` és el càlcul de totes les inversions. */
+    static Dades patrimoni(JSONObject rec, Dades inv) throws Exception {
+        TreeMap<String, Double> index = new TreeMap<>(); if (Patrimoni.teCases(rec)) { index = habitatge(); if (index == null) throw new IOException("Sense índex"); }
+        SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd", Locale.US); String avui = f.format(new Date()), des = Patrimoni.complet(rec, index, inv.valors, avui); Dades r = new Dades(); r.valor = inv.valor + Patrimoni.total(rec, index, avui); r.dia = inv.dia; r.anterior = inv.anterior; r.data = inv.data;
+        Calendar c = Calendar.getInstance(); c.add(Calendar.DAY_OF_MONTH, -DIES);
+        for (int i = 0; i <= DIES; i++, c.add(Calendar.DAY_OF_MONTH, 1)) { String d = f.format(c.getTime()); if (d.compareTo(des) < 0) continue; Map.Entry<String, double[]> e = inv.valors.floorEntry(d); if (e == null) e = inv.valors.firstEntry(); double v = i == DIES ? r.valor : (e == null ? 0 : e.getValue()[1]) + Patrimoni.total(rec, index, d); r.valors.put(d, new double[] {v, v}); }
+        r.corba = text(r.valors, 0); return r;
+    }
+    /** Els registres sincronitzats, o null si el codi ja no té dades. */
+    static JSONObject llegeix(String codi) throws Exception {
         JSONObject j = new JSONObject(demana("/sync-get", "{\"id\":\"" + id(codi) + "\"}")); if (j.isNull("data")) return null;
-        return calcula(new JSONObject(desxifra(codi, j.getString("data"))).getJSONObject("rec"));
+        return new JSONObject(desxifra(codi, j.getString("data"))).getJSONObject("rec");
     }
 }

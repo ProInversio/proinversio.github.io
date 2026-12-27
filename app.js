@@ -10,6 +10,7 @@ import { $, $$, sheet, view, today, col, colorOf, eur, sgn, qty, RANGES, TYPE, m
 import { toolList, openTool, goalForm, accountForm, cashSheet, loanForm, loanSheet, cash, homes, debt, goalValue } from './toolsui.js';
 import { TABS, renderAccounts, accountSheet, billForm, cushionSheet, versusSheet, dueDeposits } from './comptes.js';
 import { closeMonth, newMilestone, goldSheet, brokerSheet, dailyCopy, copiesSheet, searchSheet } from './extres.js';
+import { divForm, noteForm, notesList, notesFor } from './mapa.js';
 import { repeatSheet, pickBar, pickDelete, pickEdit } from './diari.js';
 import { parseBroker } from './brokers.js';
 import { qrSvg } from './qr.js';
@@ -101,6 +102,7 @@ function renderInv() {
       <div><div class="k">Cost de compra</div><div class="v">${eur(S.cost)}</div></div>
       ${S.fees > .005 ? `<div><div class="k">Comissions pagades</div><div class="v">${sgn(-S.fees)}</div></div>` : ''}
       ${Math.abs(S.realized) > .005 ? `<div><div class="k">Guany ja cobrat</div><div class="v ${dir(S.realized)}">${sgn(S.realized)}</div></div>` : ''}
+      ${S.divs > .005 ? `<div><div class="k">Dividends cobrats</div><div class="v up">${sgn(S.divs)}</div></div>` : ''}
     </div></section>
   <div class="tabs">${seg([['fons', 'Fons'], ['mov', 'Moviments'], ['ana', 'Anàlisi']], view.tab, 'tab', 'Secció')}</div>
   ${view.tab !== 'fons' ? `<section class="card">${view.tab === 'mov' ? txList(txs) : analysis(S, open, txs)}</section>` : `  <div class="cols"><div><section class="card"><div class="row"><h2>Evolució</h2>${seg([['gain', 'Guany'], ['value', 'Valor'], ['index', 'Índex'], ['funds', 'Fons']], view.mode, 'mode', 'Què es mostra')}</div>
@@ -111,7 +113,7 @@ function renderInv() {
     ${!['index', 'funds'].includes(view.mode) && txs.some(guessed) ? '<p class="note"><b>Estimació:</b> com si haguessis tingut tot aquest temps les participacions d\'ara. Amb les compres reals sortirà l\'evolució de debò.</p>' : ''}
     ${view.mode === 'index' && !txs.some(guessed) ? '<div class="legend"><span><i style="background:var(--s1)"></i>La teva cartera</span><span><i style="background:var(--f2)"></i>Els mateixos diners a l\'índex</span></div>' + (since(txs) ? `<p class="note">${esc(sinceNote(txs))}</p>` : '') : ''}
     ${view.mode === 'index' ? `<label>Índex<select id="ix">${Object.entries(INDEXES).map(([k, n]) => `<option value="${k}" ${indexKey() === '_index:' + k ? 'selected' : ''}>${n}</option>`).join('')}${Object.entries(db.funds).filter(([, f]) => f.ccy === 'EUR').map(([k, f]) => `<option value="${esc(k)}" ${indexKey() === k ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>` : ''}
-    <div class="row" style="margin-top:10px">${seg(Object.keys(RANGES).map(k => [k, k]), view.range, 'range', 'Període')}</div></section></div>
+    <div class="row" style="margin-top:10px">${seg(Object.keys(RANGES).map(k => [k, k]), view.range, 'range', 'Període')}<span id="nl"></span></div></section></div>
   <div>${pendCard()}<section class="card">${fundList(S, open, txs)}</section></div></div>`}`;
   drawMain(txs);
 }
@@ -147,13 +149,15 @@ function drawMain(txs) {
   const gain = mode === 'gain', pts = cut(h, view.range), ds = pts.map(p => [p.d]), done = {};
   for (const t of txs) if (!t.open && t.t !== 'transfer' && ds.length && t.d >= ds[0][0]) { const d = at(ds, t.d)[0]; (done[d] ??= { buy: 0, sell: 0 })[t.t] += t.n * t.px * (t.fx || 1); }
   // El període sencer coincideix amb el guany de dalt; els altres es comparen amb el que hi havia més el que s'hi ha posat.
-  if (pts.length > 1) { const a = pts[0], b = pts.at(-1), whole = pts.length === h.length, realized = Math.abs(summary(txs, today()).realized) > .005, put = pts.slice(1).reduce((s, p) => s + Math.max(0, p.flow), 0);
+  if (pts.length > 1) { const a = pts[0], b = pts.at(-1), whole = pts.length === h.length, all = summary(txs, today()), realized = Math.abs(all.realized) + all.divs > .005, put = pts.slice(1).reduce((s, p) => s + Math.max(0, p.flow), 0);
     const g = b.gain - (whole ? 0 : a.gain), base = whole && !realized ? b.cost : (whole ? Math.max(0, a.flow) : a.value) + put; $('#mchg').innerHTML = `<b class="${dir(g)}">${sgn(g)} · ${pct(base ? g / base : null)}</b> des ${ofDay(a.d)}`; }
+  // Una nota d'un dia sense valors es marca el dia anterior que en tingui.
+  const said = {}; for (const n of notesFor()) if (ds.length && n.d >= ds[0][0]) (said[at(ds, n.d)[0]] ??= []).push(n); $('#nl').innerHTML = `<button class="btn" data-notes>${notesFor().length ? `Notes (${notesFor().length})` : 'Afegeix una nota'}</button>`;
   const deals = d => ['buy', 'sell'].filter(k => done[d]?.[k]).map(k => `${TYPE[k]} ${eur(done[d][k])}<br>`).join('');
   $('#dl').hidden = !Object.keys(done).length;
-  lineChart(el, { pts, marks: Object.keys(done), dot: 3, zero: gain, axis: ax, label: gain ? 'Guany al llarg del temps' : 'Valor i cost al llarg del temps',
+  lineChart(el, { pts, marks: Object.keys(done), flags: Object.keys(said), dot: 3, zero: gain, axis: ax, label: gain ? 'Guany al llarg del temps' : 'Valor i cost al llarg del temps',
     lines: gain ? [{ key: 'gain', color: 'var(--s1)', area: true }] : [{ key: 'value', name: 'Valor', color: 'var(--s1)', area: true }, { key: 'cost', name: 'Cost', color: 'var(--ink2)' }],
-    tip: p => `<b>${gain ? sgn(p.gain) : eur(p.value)}</b><br>${gain && p.cost ? `${pct(p.gain / p.cost)} del cost<br>` : ''}${gain ? '' : `Cost ${eur(p.cost)}<br>`}${deals(p.d)}${date(p.d)}` });
+    tip: p => `<b>${gain ? sgn(p.gain) : eur(p.value)}</b><br>${gain && p.cost ? `${pct(p.gain / p.cost)} del cost<br>` : ''}${gain ? '' : `Cost ${eur(p.cost)}<br>`}${deals(p.d)}${(said[p.d] || []).map(n => `<span class="say">${esc(n.text)}</span>`).join('')}${date(p.d)}` });
 }
 function fundList(S, open, txs) {
   const sold = {}; for (const p of new Set(txs.map(t => t.p))) for (const s of replay(txs.filter(t => t.p === p)).sales) sold[s.f] = (sold[s.f] || 0) + s.cost;
@@ -316,7 +320,7 @@ function fundSheet(id) {
 function addSheet() {
   const o = (at, n, s) => `<li><button class="item" ${at}><span class="n">${n}</span><span class="s wide">${s}</span></button></li>`;
   show('Què vols afegir?', `<ul class="list">${db.ports.length ? o('data-addtx', 'Un moviment', 'Compra, venda o traspàs') + o('data-repeat', 'Les compres de cada mes', 'Les mateixes de l\'última vegada, amb un toc') + o('data-import', 'L\'extracte de MyInvestor', 'Apunta totes les compres noves de cop') + o('data-import', 'Un fitxer de Trading 212 o Revolut', 'Compres i vendes, en CSV') + o('data-pend="+"', 'Compres en curs', 'Les que has demanat i encara no s\'han fet') + o('data-rules', 'Una aportació periòdica', 'Una compra que es repeteix cada mes') : ''}
-    ${db.ports.some(p => !p.pension) ? o('data-gold', 'Or físic', 'Lingots o monedes, amb el preu del dia') : ''}${o('data-watchnew', 'Un fons o cripto per seguir', 'Per veure\'n l\'evolució sense tenir-lo')}${db.accounts.some(a => a.kind !== HOUSE) ? o('data-cash', 'Un ingrés o una retirada', 'En un compte d\'estalvi que ja tens') : ''}${o('data-account="+"', 'Un compte d\'estalvi nou', 'Amb interès fix o sense')}${o('data-account="+home"', 'La casa', 'Amb el valor al dia segons l\'índex')}${o('data-loan="+"', 'Un préstec', 'El que queda baixa sol cada mes')}${o('data-bill="+"', 'Una despesa de la casa', 'IBI, comunitat, assegurança…')}${o('data-newport', 'Una cartera nova', 'Per separar inversions')}</ul>`);
+    ${db.txs.length ? o('data-div="+"', 'Un dividend', 'El que et paga una acció o un ETF') + o('data-note="+"', 'Una nota al gràfic', 'Per què vas comprar o canviar un dia') : ''}${db.ports.some(p => !p.pension) ? o('data-gold', 'Or físic', 'Lingots o monedes, amb el preu del dia') : ''}${o('data-watchnew', 'Un fons o cripto per seguir', 'Per veure\'n l\'evolució sense tenir-lo')}${db.accounts.some(a => a.kind !== HOUSE) ? o('data-cash', 'Un ingrés o una retirada', 'En un compte d\'estalvi que ja tens') : ''}${o('data-account="+"', 'Un compte d\'estalvi nou', 'Amb interès fix o sense')}${o('data-account="+home"', 'La casa', 'Amb el valor al dia segons l\'índex')}${o('data-loan="+"', 'Un préstec', 'El que queda baixa sol cada mes')}${o('data-bill="+"', 'Una despesa de la casa', 'IBI, comunitat, assegurança…')}${o('data-newport', 'Una cartera nova', 'Per separar inversions')}</ul>`);
 }
 function watchNew() { fundForm(null, id => { db.funds[id].watch = true; db.ui.port = 'watch'; go('inv'); changed('Afegit a seguiment'); }, 'Segueix un fons o cripto'); }
 
@@ -699,7 +703,8 @@ document.addEventListener('click', e => {
   else if (d.by) { view.by = d.by; render(); } else if ('targets' in d) targetSheet(); else if ('rules' in d) rulesSheet(); else if (d.rule) ruleForm(d.rule);
   else if (d.fund) fundSheet(d.fund); else if (d.tx) txSheet(db.txs.find(t => t.id === d.tx));
   else if (d.addfor) txSheet(null, d.addfor); else if (d.editfund) fundForm(d.editfund);
-  else if (b.id === 'add') addSheet(); else if ('watchnew' in d) watchNew(); else if ('addtx' in d) txSheet(); else if ('import' in d) importSheet(); else if ('backup' in d) saveCopy(); else if ('repeat' in d) repeatSheet({ port: realPort(), settle, go, update }); else if ('pick' in d) { view.pick = view.pick ? null : new Set(); render(); } else if ('pickall' in d) { view.pick = new Set(view.pick.size ? [] : found(mine()).map(t => t.id)); render(); } else if ('pickdel' in d) pickDelete(); else if ('pickedit' in d) pickEdit(); else if ('laterimp' in d) { db.ui.laterImp = Date.now() + 14 * 864e5; save(); render(); }
+  else if (b.id === 'add') addSheet(); else if ('watchnew' in d) watchNew(); else if ('addtx' in d) txSheet(); else if ('import' in d) importSheet(); else if ('backup' in d) saveCopy(); else if (d.div) divForm(d.div); else if (d.note) noteForm(d.note); else if ('notes' in d) notesList();
+  else if ('repeat' in d) repeatSheet({ port: realPort(), settle, go, update }); else if ('pick' in d) { view.pick = view.pick ? null : new Set(); render(); } else if ('pickall' in d) { view.pick = new Set(view.pick.size ? [] : found(mine()).map(t => t.id)); render(); } else if ('pickdel' in d) pickDelete(); else if ('pickedit' in d) pickEdit(); else if ('laterimp' in d) { db.ui.laterImp = Date.now() + 14 * 864e5; save(); render(); }
   else if ('later' in d) { db.ui.later = Date.now() + 7 * 864e5; save(); render(); } else if ('restore' in d) restoreFile();
   else if (b.id === 'settings' || 'openset' in d) settingsSheet(); else if (b.id === 'hide') { db.ui.hide = !db.ui.hide; save(); render(); }
   else if (b.id === 'refresh') update(true).then(() => toast(view.failed.length ? 'Alguns valors no s\'han pogut actualitzar' : 'Valors actualitzats'));
@@ -708,7 +713,7 @@ document.addEventListener('change', e => { const id = e.target.dataset?.pk; if (
 document.addEventListener('change', e => { if (e.target.id === 'extra') { view.extra = Math.max(0, parseEur(e.target.value) || 0); render(); } });
 document.addEventListener('change', e => { const k = { qy: 'year', qt: 'type' }[e.target.id]; if (k) { view[k] = e.target.value; $('#ql').innerHTML = txRows(found(mine())); } else if (e.target.id === 'ix') { db.ui.index = e.target.value; save(); render(); update(true); } });
 document.addEventListener('input', e => { if (e.target.id === 'q') { view.q = e.target.value; $('#ql').innerHTML = txRows(found(mine())); } });
-const openSearch = () => searchSheet([['data-go="home"', 'Inici', 'Apartat'], ['data-go="inv"', 'Inversions', 'Apartat', 'carteres fons'], ['data-go="acc" data-sec="savings"', 'Estalvi', 'Comptes', 'compte interessos'], ['data-go="acc" data-sec="home"', 'Casa', 'Comptes', 'index preu habitatge ibi'], ['data-go="acc" data-sec="loans"', 'Préstecs', 'Comptes', 'hipoteca'], ['data-import', 'Importa moviments', 'Afegeix', 'extracte myinvestor trading 212 revolut'], ['data-repeat', 'Les compres de cada mes', 'Afegeix', 'repetir mensual aportació'], ['data-gold', 'Afegeix or físic', 'Afegeix'], ['data-cushion', 'Coixí per a imprevistos', 'Estalvi'], ['data-versus', 'Avançar o estalviar?', 'Préstecs', 'hipoteca amortitzar'], ['data-copies', 'Còpies dels últims dies', 'Configuració', 'recuperar'], ['data-openset', 'Configuració', 'Avisos, sincronització, aspecte', 'qr bloqueig giny fosc clar inici']]);
+const openSearch = () => searchSheet([['data-go="home"', 'Inici', 'Apartat'], ['data-go="inv"', 'Inversions', 'Apartat', 'carteres fons'], ['data-go="acc" data-sec="savings"', 'Estalvi', 'Comptes', 'compte interessos'], ['data-go="acc" data-sec="home"', 'Casa', 'Comptes', 'index preu habitatge ibi'], ['data-go="acc" data-sec="loans"', 'Préstecs', 'Comptes', 'hipoteca'], ['data-import', 'Importa moviments', 'Afegeix', 'extracte myinvestor trading 212 revolut'], ['data-div="+"', 'Apunta un dividend', 'Afegeix'], ['data-notes', 'Notes al gràfic', 'Inversions'], ['data-repeat', 'Les compres de cada mes', 'Afegeix', 'repetir mensual aportació'], ['data-gold', 'Afegeix or físic', 'Afegeix'], ['data-cushion', 'Coixí per a imprevistos', 'Estalvi'], ['data-versus', 'Avançar o estalviar?', 'Préstecs', 'hipoteca amortitzar'], ['data-copies', 'Còpies dels últims dies', 'Configuració', 'recuperar'], ['data-openset', 'Configuració', 'Avisos, sincronització, aspecte', 'qr bloqueig giny fosc clar inici']]);
 let rw = innerWidth; addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; render(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { update(); pull(); } });
 addEventListener('hashchange', joinFromLink);

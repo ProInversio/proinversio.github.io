@@ -20,6 +20,8 @@ export function costsOf(txs, day = '9999') {
   const first = {}; for (const t of txs) if (!(first[t.p] <= t.d)) first[t.p] = t.d;
   return db.costs.filter(c => c.p in first && c.d >= first[c.p] && c.d <= day).sort((a, b) => a.d < b.d ? -1 : 1);
 }
+/** Dividends cobrats de les carteres d'aquests moviments, des que comencen. */
+export function divsOf(txs, day = '9999') { const first = {}; for (const t of txs) if (!(first[t.p] <= t.d)) first[t.p] = t.d; return db.divs.filter(x => x.p in first && x.d >= first[x.p] && x.d <= day).sort((a, b) => a.d < b.d ? -1 : 1); }
 /** Els lots no es barregen entre carteres: el FIFO es calcula per cartera i després se suma. */
 export function summary(txs, day) {
   const S = { value: 0, cost: 0, realized: 0, day: 0, prev: 0, invested: 0, flows: [], funds: {}, short: false };
@@ -45,11 +47,13 @@ export function summary(txs, day) {
   }
   // Una comissió és diner que has posat i ja no tens: compta com a aportació i es resta del guany.
   S.fees = 0; for (const x of costsOf(txs, day)) { S.fees += x.eur; S.invested += x.eur; S.flows.push([x.d, -x.eur]); }
-  S.gain = S.value - S.cost - S.fees; S.total = S.gain + S.realized;
+  // Un dividend surt de la inversió i va a la butxaca, com una venda sense participacions.
+  S.divs = 0; for (const x of divsOf(txs, day)) { S.divs += x.eur; S.invested -= x.eur; S.flows.push([x.d, x.eur]); }
+  S.gain = S.value - S.cost - S.fees; S.total = S.gain + S.realized + S.divs;
   return S;
 }
 export function history(txs, day) {
-  const h = merged(txs, day), cs = costsOf(txs, day); if (!cs.length) return h;
+  const h = merged(txs, day), cs = [...costsOf(txs, day), ...divsOf(txs, day).map(x => ({ d: x.d, eur: -x.eur }))].sort((a, b) => a.d < b.d ? -1 : 1); if (!cs.length) return h;
   let i = 0, sum = 0; return h.map(p => { let now = 0; while (i < cs.length && cs[i].d <= p.d) now += cs[i++].eur; sum += now; return { ...p, gain: p.gain - sum, flow: p.flow + now }; });
 }
 function merged(txs, day) {

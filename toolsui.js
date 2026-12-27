@@ -7,6 +7,7 @@ import { lineChart } from './chart.js';
 import { esc, money, eur0, num, pct, date, dir, theDay, ofDay } from './format.js';
 import { accountSheet, startAccount, leaveAccount, cameFrom, advanceForm, loanFile } from './comptes.js';
 import { monthClose, milestones, weights, currencies } from './extres.js';
+import { heatmap, movers, allAtOnce, tracking, income, feeByFund } from './mapa.js';
 import { $, $$, sheet, view, today, colorOf, col, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, erasing, on, seg, legend, say, show, close, changed, term, WORDS, sinceNote } from './ui.js';
 
 export const share = (v, d = 1) => `${num(v * 100, d, d)} %`, axis = v => db.ui.hide ? '••' : eur0(v);
@@ -43,7 +44,7 @@ function months() {
 function origin() {
   const { S, ids } = data(), div = f => { const x = S.funds[f]; return fund(f).ccy === 'EUR' ? 0 : T.currencyGain(x.lots, x.px, fxAt(fund(f).ccy, today())); }, d = ids.reduce((a, f) => a + div(f), 0), m = S.gain + S.fees - d, of = v => S.cost ? `${pct(v / S.cost)} del que has posat` : '';
   show('D\'on ve el guany', kv([['Has posat', eur(S.cost), 'Cost de les participacions que encara tens'], ['Ha fet el mercat', sgn(m), of(m), dir(m)], [term('div'), sgn(d), ids.filter(f => fund(f).ccy !== 'EUR').map(f => `${esc(fund(f).name)} (${esc(fund(f).ccy)}): ${sgn(div(f))}`).join('<br>') || 'Tots els teus fons cotitzen en euros', dir(d)],
-    S.fees > .005 && ['Comissions del compte', sgn(-S.fees), 'Gestió i custòdia, cobrades a part'], ['Guany', sgn(S.gain), of(S.gain), dir(S.gain)], ['Val ara', eur(S.value)], Math.abs(S.realized) > .005 && ['Guany ja cobrat', sgn(S.realized), 'De les vendes que has fet', dir(S.realized)]])
+    S.fees > .005 && ['Comissions del compte', sgn(-S.fees), 'Gestió i custòdia, cobrades a part'], ['Guany', sgn(S.gain), of(S.gain), dir(S.gain)], ['Val ara', eur(S.value)], Math.abs(S.realized) > .005 && ['Guany ja cobrat', sgn(S.realized), 'De les vendes que has fet', dir(S.realized)], S.divs > .005 && ['Dividends cobrats', sgn(S.divs), 'Ja sense la retenció', 'up']])
     + '<p class="note">Només es pot separar la divisa dels fons que cotitzen en una altra moneda. Un fons en euros que compra empreses americanes també es mou amb el dòlar, i aquí surt dins del mercat.</p>');
 }
 function falls() {
@@ -313,8 +314,8 @@ function wrapped() {
 function glossary() { show('Glossari', `<p class="note" style="margin-top:0">Quan vegis una paraula subratllada amb punts, prem-la i t'ho explica.</p><dl class="gl">${Object.values(WORDS).sort((a, b) => a[0].localeCompare(b[0], 'ca')).map(([n, t]) => `<dt>${n}</dt><dd>${t}</dd>`).join('')}</dl>`); }
 
 export const TOOLS = [
-  ['Entendre la cartera', [['months', 'Rendiment per mesos', months], ['origin', 'D\'on ve el guany', origin], ['real', 'Guany real, sense inflació', real], ['falls', 'Caigudes', falls], ['risk', 'Volatilitat', risk], ['compare', 'Compara fons', compare], ['weights', 'Com ha canviat el repartiment', weights], ['currencies', 'Quant depens de cada moneda', currencies], ['twins', 'Fons repetits', twins], ['companies', 'Empreses principals', companies], ['wrapped', 'Resum de l\'any', wrapped]]],
-  ['Costos i impostos', [['fees', 'Comissions', fees], ['withdraw', 'Simula una retirada', withdraw], ['limit', 'Límit del pla de pensions', limit], ['files', 'Informe en PDF i Excel', files]]],
+  ['Entendre la cartera', [['movers', 'Qui ha guanyat i qui ha perdut', movers], ['heat', 'Mapa de colors', heatmap], ['months', 'Rendiment per mesos', months], ['origin', 'D\'on ve el guany', origin], ['real', 'Guany real, sense inflació', real], ['falls', 'Caigudes', falls], ['risk', 'Volatilitat', risk], ['compare', 'Compara fons', compare], ['tracking', 'Cada fons i el seu índex', tracking], ['lump', 'I si ho haguessis posat tot de cop?', allAtOnce], ['income', 'Dividends i interessos', income], ['weights', 'Com ha canviat el repartiment', weights], ['currencies', 'Quant depens de cada moneda', currencies], ['twins', 'Fons repetits', twins], ['companies', 'Empreses principals', companies], ['wrapped', 'Resum de l\'any', wrapped]]],
+  ['Costos i impostos', [['fees', 'Comissions', fees], ['feefund', 'Què et costarà cada fons', feeByFund], ['withdraw', 'Simula una retirada', withdraw], ['limit', 'Límit del pla de pensions', limit], ['files', 'Informe en PDF i Excel', files]]],
   ['Planificar', [['goals', 'Objectius d\'estalvi', goals], ['future', 'Projecció a 5, 10 i 20 anys', future], ['whatif', 'Què passaria si…', whatIf], ['calendar', 'Calendari d\'aportacions', calendar]]],
   ['Patrimoni', [['wealth', 'Tot el patrimoni', wealth], ['month', 'Tancament de mes', monthClose], ['miles', 'Fites', milestones]]],
   ['Ajuda', [['glossary', 'Glossari', glossary]]]

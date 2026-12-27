@@ -1,9 +1,9 @@
 // Sincronització entre dispositius: les dades viatgen i es desen xifrades amb un codi que només tens tu.
-import { db, save, snapshot, adopt, api, hooks } from './store.js';
+import { db, save, snapshot, adopt, api, hooks, GUEST } from './store.js';
 import { mergeStates } from './core.js';
-const b64 = b => { let s = ''; for (const x of new Uint8Array(b)) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
-const un = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-const sha = s => crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+export const b64 = b => { let s = ''; for (const x of new Uint8Array(b)) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+export const un = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+export const sha = s => crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
 const id = async c => b64(await sha('proinvest-id:' + c));
 const key = async c => crypto.subtle.importKey('raw', await sha('proinvest-key:' + c), 'AES-GCM', false, ['encrypt', 'decrypt']);
 export const newCode = () => b64(crypto.getRandomValues(new Uint8Array(16)));
@@ -28,4 +28,4 @@ async function run() {
   return incoming;
 }
 export async function join(code) { if (!validCode(code)) throw Error('El codi no és correcte.'); const old = db.sync; db.sync = code; try { await sync(); } catch (e) { db.sync = old; throw Error('No s\'ha pogut sincronitzar. Revisa la connexió i el codi.'); } save(); }
-hooks.saved = () => { if (!db.sync || !globalThis.document) return; clearTimeout(timer); timer = setTimeout(() => sync().catch(() => {}), 4000); };
+hooks.saved = () => { if (GUEST || !db.sync || !globalThis.document) return; clearTimeout(timer); timer = setTimeout(() => sync().catch(() => {}), 4000); };

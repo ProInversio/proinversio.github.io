@@ -1,6 +1,6 @@
 // Text dels avisos i alertes. El fan servir el service worker i l'app.
 import { db, cache, mirrorGet, mirrorPut } from './store.js';
-import { summary, gained, fund } from './calc.js';
+import { summary, gained, fund, importDue } from './calc.js';
 import { alerts } from './tools.js';
 import { addDays } from './core.js';
 import { money, signed, pct, date, num, theDay, ofDay } from './format.js';
@@ -35,6 +35,7 @@ export async function compose(day) {
   const period = (name, from) => { const g = gained(db.txs, from, day); if (!g?.base) return; const s = `${name}: ${amount(g.gain, g.gain / g.base)}`; if (title === 'ProInversió' || old && title.startsWith('Avui no')) title = s; else lines.unshift(s + '.'); };
   if (freq.includes('m') && day.endsWith('-01')) period('Últim mes', addDays(addDays(day, -1).slice(0, 8) + '01', -1));
   if (freq.includes('w') && wd === 1) period('Última setmana', addDays(day, -7));
+  const late = wd === 1 && importDue(day); if (late) lines.push(`Fa ${late} dies que no hi ha cap compra nova. Si n'has fet, importa l'extracte.`);
   lines.unshift(...maturities(day).map(x => x + '.'), ...reminders(day).map(x => x + '.'), ...(await newAlerts()).map(x => x + '.'));
   return { title, body: lines.join('\n') || 'Obre l\'app per veure el balanç d\'avui.' };
 }

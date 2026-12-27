@@ -37,5 +37,51 @@
     }
    ]
   }
- }
+ },
+ "shortcuts": [
+  {
+   "name": "Afegeix un moviment",
+   "url": "./?fes=afegeix",
+   "icons": [
+    {
+     "src": "icons/icon-192.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  },
+  {
+   "name": "Les compres de cada mes",
+   "url": "./?fes=compres",
+   "icons": [
+    {
+     "src": "icons/icon-192.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  },
+  {
+   "name": "Importa l'extracte",
+   "url": "./?fes=importa",
+   "icons": [
+    {
+     "src": "icons/icon-192.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  },
+  {
+   "name": "Busca",
+   "url": "./?fes=busca",
+   "icons": [
+    {
+     "src": "icons/icon-192.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  }
+ ]
 }

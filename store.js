@@ -5,12 +5,16 @@ const K = 'proinvest:v1', Q = 'proinvest:preus:v1';
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 export const HOUSE = 'Habitatge';
 export const uid = () => crypto.randomUUID().slice(0, 8);
-export const blank = () => ({ app: 'proinvest', v: 1, ports: [], funds: {}, txs: [], rules: [], goals: [], accounts: [], loans: [], costs: [], pend: [], bills: [], prefs: [], ui: { port: 'all', hide: false } });
-export let db = { ...blank(), ...read(K, {}) };
-export let cache = read(Q, {});
+/** Llistes que es desen, amb la lletra que tenen a la sincronització. */
+const LISTS = { rules: 'r', goals: 'g', accounts: 'a', loans: 'l', costs: 'c', pend: 'o', bills: 'h', prefs: 'x', divs: 'd', notes: 'n', works: 'w' };
+/** Codi d'una cartera compartida que només es mira: les dades d'aquest dispositiu no s'obren ni es toquen. */
+export const GUEST = globalThis.document && location.hash.match(/^#mira=([\w-]{22})$/)?.[1] || null;
+export const blank = () => ({ app: 'proinvest', v: 1, ports: [], funds: {}, txs: [], ...Object.fromEntries(Object.keys(LISTS).map(k => [k, []])), ui: { port: 'all', hide: false } });
+export let db = { ...blank(), ...(GUEST ? {} : read(K, {})) };
+export let cache = GUEST ? {} : read(Q, {});
 // L'avís diari s'executa sense accés a localStorage: se li deixa una còpia a la memòria cau del navegador.
 export const MIRROR = 'dades-proinvest';
-const mirror = (k, v) => globalThis.caches?.open(MIRROR).then(c => c.put('/' + k, new Response(JSON.stringify(v)))).catch(() => {});
+const mirror = async (k, v) => GUEST ? undefined : globalThis.caches?.open(MIRROR).then(c => c.put('/' + k, new Response(JSON.stringify(v)))).catch(() => {});
 export const mirrorGet = async k => { try { return await (await (await caches.open(MIRROR)).match('/' + k))?.json(); } catch { return undefined; } };
 export const mirrorPut = mirror;
 export async function loadMirror() {
@@ -18,7 +22,7 @@ export async function loadMirror() {
   db = { ...blank(), ...await get('db') }; cache = await get('cache') || {};
 }
 // Cada registre porta l'hora de l'últim canvi, per poder fusionar dispositius.
-const records = o => { const r = {}; for (const p of o.ports) r['p:' + p.id] = p; for (const k in o.funds) r['f:' + k] = o.funds[k]; for (const t of o.txs) r['t:' + t.id] = t; for (const [c, l] of [['r:', o.rules], ['g:', o.goals], ['a:', o.accounts], ['l:', o.loans], ['c:', o.costs], ['o:', o.pend], ['h:', o.bills], ['x:', o.prefs]]) for (const x of l || []) r[c + x.id] = x; return r; };
+const records = o => { const r = {}; for (const p of o.ports) r['p:' + p.id] = p; for (const k in o.funds) r['f:' + k] = o.funds[k]; for (const t of o.txs) r['t:' + t.id] = t; for (const k in LISTS) for (const x of o[k] || []) r[LISTS[k] + ':' + x.id] = x; return r; };
 let seen = Object.fromEntries(Object.entries(records(db)).map(([k, v]) => [k, JSON.stringify(v)]));
 function stamp() {
   const r = records(db), st = db.stamps ??= {}, now = Date.now();
@@ -30,26 +34,27 @@ export function adopt({ rec, st }) {
   const pick = c => Object.keys(rec).filter(k => k[0] === c);
   db.ports = pick('p').map(k => rec[k]); db.funds = Object.fromEntries(pick('f').map(k => [k.slice(2), rec[k]]));
   const P = new Set(db.ports.map(p => p.id)), okF = f => f in db.funds;
-  db.txs = pick('t').map(k => rec[k]).filter(t => P.has(t.p) && okF(t.f) && (!t.to || okF(t.to.f))); db.rules = pick('r').map(k => rec[k]).filter(r => P.has(r.p));
-  db.goals = pick('g').map(k => rec[k]); db.accounts = pick('a').map(k => rec[k]); db.loans = pick('l').map(k => rec[k]); db.costs = pick('c').map(k => rec[k]).filter(c => P.has(c.p)); db.pend = pick('o').map(k => rec[k]).filter(o => P.has(o.p) && okF(o.f));
-  db.bills = pick('h').map(k => rec[k]); db.prefs = pick('x').map(k => rec[k]);
+  db.txs = pick('t').map(k => rec[k]).filter(t => P.has(t.p) && okF(t.f) && (!t.to || okF(t.to.f)));
+  for (const k in LISTS) db[k] = pick(LISTS[k]).map(x => rec[x]);
+  for (const k of ['rules', 'costs', 'pend', 'divs']) db[k] = db[k].filter(x => P.has(x.p)); for (const k of ['pend', 'divs']) db[k] = db[k].filter(x => okF(x.f));
   db.stamps = st; seen = Object.fromEntries(Object.entries(records(db)).map(([k, v]) => [k, JSON.stringify(v)])); store();
 }
 export const hooks = { saved: null, other: null };
 // Si l'app és oberta en dues pestanyes, cadascuna recull el que desa l'altra en lloc de trepitjar-ho.
 globalThis.window?.addEventListener('storage', e => { if (e.key !== K || !e.newValue) return; db = { ...blank(), ...read(K, {}) }; seen = Object.fromEntries(Object.entries(records(db)).map(([k, v]) => [k, JSON.stringify(v)])); hooks.other?.(); });
 /** Hi ha moviments, aportacions periòdiques o pesos que fan servir aquest fons? */
-export const inUse = id => db.txs.some(t => t.f === id || t.to?.f === id) || db.rules.some(r => r.f === id) || db.pend.some(o => o.f === id) || db.ports.some(p => p.targets?.[id] > 0);
+export const inUse = id => db.txs.some(t => t.f === id || t.to?.f === id) || db.rules.some(r => r.f === id) || db.pend.some(o => o.f === id) || db.divs.some(o => o.f === id) || db.ports.some(p => p.targets?.[id] > 0);
 export function save() { stamp(); store(); hooks.saved?.(); }
 function store() {
+  if (GUEST) return;
   const s = JSON.stringify(db);
   // Si el navegador no té més espai, els preus es treuen: es poden tornar a baixar i els moviments no.
   if (globalThis.localStorage) try { localStorage.setItem(K, s); } catch { localStorage.removeItem(Q); localStorage.setItem(K, s); }
   mirror('db', db);
 }
-const saveCache = () => { mirror('cache', cache); try { localStorage.setItem(Q, JSON.stringify(cache)); } catch { /* la memòria cau és prescindible */ } };
+const saveCache = () => { if (GUEST) return; mirror('cache', cache); try { localStorage.setItem(Q, JSON.stringify(cache)); } catch { /* la memòria cau és prescindible */ } };
 
-export function backup() { const { ui, stamps, sync, ...rest } = db; return { ...rest, exported: new Date().toISOString() }; }
+export function backup() { const { ui, stamps, sync, share, ...rest } = db; return { ...rest, exported: new Date().toISOString() }; }
 export function checkBackup(o) {
   const num = x => typeof x === 'number' && isFinite(x), day = x => /^\d{4}-\d\d-\d\d$/.test(x);
   if (o?.app !== 'proinvest' || !Array.isArray(o.ports) || !Array.isArray(o.txs) || !o.funds) throw Error('Aquest fitxer no és una còpia de ProInversió.');
@@ -60,17 +65,19 @@ export function checkBackup(o) {
   if (!list(o.pend).every(x => x?.id && P.has(x.p) && F[x.f] && day(x.d) && num(x.amt))) throw Error('La còpia té alguna compra en curs malmesa i no s\'ha carregat.');
   for (const x of [...list(o.accounts), ...list(o.loans)]) if (!x?.id || !Array.isArray(x.bal) || !x.bal.length || !x.bal.every(b => day(b[0]) && num(b[1]))) throw Error('La còpia té algun compte o préstec malmès i no s\'ha carregat.');
   if (!list(o.bills).every(b => b?.id && num(b.eur) && b.every > 0)) throw Error('La còpia té alguna despesa malmesa i no s\'ha carregat.');
+  if (!list(o.divs).every(x => x?.id && P.has(x.p) && F[x.f] && day(x.d) && num(x.eur))) throw Error('La còpia té algun dividend malmès i no s\'ha carregat.');
+  if (!list(o.works).every(x => x?.id && day(x.d) && num(x.eur)) || !list(o.notes).every(x => x?.id && day(x.d))) throw Error('La còpia té alguna nota o reforma malmesa i no s\'ha carregat.');
   return o;
 }
 /** Fotografia de les dades. En cridar-la es recupera el que s'hagi esborrat des de llavors, sense tocar els canvis posteriors. */
 export function keep() {
   const old = JSON.parse(JSON.stringify(db));
-  return () => { for (const k of ['ports', 'txs', 'rules', 'goals', 'accounts', 'loans', 'costs', 'pend', 'bills', 'prefs']) { const has = new Set(db[k].map(x => x.id)); db[k] = [...db[k], ...(old[k] || []).filter(x => !has.has(x.id))]; } db.funds = { ...old.funds, ...db.funds }; };
+  return () => { for (const k of ['ports', 'txs', ...Object.keys(LISTS)]) { const has = new Set(db[k].map(x => x.id)); db[k] = [...db[k], ...(old[k] || []).filter(x => !has.has(x.id))]; } db.funds = { ...old.funds, ...db.funds }; };
 }
 /** Cal recordar que es desi una còpia? Només si no hi ha sincronització i fa 30 dies de l'última. */
 export const needsBackup = now => !db.sync && db.txs.length >= 5 && now - (db.ui.saved || 0) > 30 * 864e5 && now > (db.ui.later || 0);
 const list = x => Array.isArray(x) ? x : [];
-export function restore(o) { checkBackup(o); db = { ...blank(), stamps: db.stamps, sync: db.sync, ports: o.ports, funds: o.funds, txs: o.txs, rules: list(o.rules), goals: list(o.goals), accounts: list(o.accounts), loans: list(o.loans), costs: list(o.costs), pend: list(o.pend), bills: list(o.bills), prefs: list(o.prefs), ui: { ...db.ui, saved: Date.now(), port: o.ports.length === 1 ? o.ports[0].id : 'all' } }; save(); }
+export function restore(o) { checkBackup(o); db = { ...blank(), stamps: db.stamps, sync: db.sync, share: db.share, ports: o.ports, funds: o.funds, txs: o.txs, ...Object.fromEntries(Object.keys(LISTS).map(k => [k, list(o[k])])), ui: { ...db.ui, saved: Date.now(), port: o.ports.length === 1 ? o.ports[0].id : 'all' } }; save(); }
 
 /** Afegeix els moviments d'un fitxer sense tocar la resta; els que tenen el mateix id se substitueixen. */
 export function combine(o, dry) {
@@ -79,7 +86,7 @@ export function combine(o, dry) {
   for (const p of o.ports) if (!db.ports.some(x => x.id === p.id)) db.ports.push(p);
   for (const k in o.funds) db.funds[k] ??= o.funds[k];
   db.txs = [...db.txs.filter(t => !ids.has(t.id)), ...o.txs]; const cs = list(o.costs), cid = new Set(cs.map(c => c.id)); db.costs = [...db.costs.filter(c => !cid.has(c.id)), ...cs];
-  for (const k of ['accounts', 'loans', 'pend', 'bills', 'prefs']) { const l = list(o[k]), has = new Set(l.map(x => x.id)); db[k] = [...db[k].filter(x => !has.has(x.id)), ...l]; }
+  for (const k of ['accounts', 'loans', 'pend', 'bills', 'prefs', 'divs', 'notes', 'works']) { const l = list(o[k]), has = new Set(l.map(x => x.id)); db[k] = [...db[k].filter(x => !has.has(x.id)), ...l]; }
   save(); return n;
 }
 
@@ -139,6 +146,22 @@ export async function loadFx(c, from) {
   if (c === 'EUR') return; const old = cache['FX:' + c]; if (old?.p?.[0]?.[0] <= from && Date.now() - old.at < 12 * 36e5) return;
   try { const start = old?.from < from ? old.from : from, j = await api('fx', { ccy: c, from: start }); if (j.prices?.length) { cache['FX:' + c] = { p: j.prices, at: Date.now(), src: j.source, from: start }; saveCache(); } } catch { /* es fa servir el que hi hagi */ }
 }
+/** Preus d'un ETF de referència, per comparar-hi un fons. */
+export async function loadIndex(symbol, from) {
+  const k = '_index:' + symbol, old = cache[k]; if (old?.p?.[0]?.[0] <= addDays(from, 7) && Date.now() - old.at < 6 * 36e5) return old.p;
+  try { const start = old?.from < from ? old.from : from, j = await api('prices', { symbol, isin: '', from: start }); if (j.prices?.length) { cache[k] = { p: j.prices, at: Date.now(), src: j.source, from: start }; saveCache(); } } catch { /* es fa servir el que hi hagi */ }
+  return cache[k]?.p || null;
+}
+/** Euríbor a 12 mesos, mitjana de cada mes (Eurostat): [['AAAA-MM', %]]. */
+export async function loadEuribor() {
+  if (cache._eur && Date.now() - cache._eur.at < 12 * 36e5) return cache._eur.p;
+  try {
+    const j = await (await fetch('https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/irt_st_m?format=JSON&geo=EA&int_rt=IRT_M12&sinceTimePeriod=2015-01', { signal: AbortSignal.timeout(20000) })).json();
+    const p = Object.entries(j.dimension.time.category.index).map(([m, i]) => [m, j.value[i]]).filter(x => typeof x[1] === 'number').sort((a, b) => a[0] < b[0] ? -1 : 1);
+    if (p.length) { cache._eur = { p, at: Date.now() }; saveCache(); }
+  } catch { /* es fa servir l'últim que hi hagi */ }
+  return cache._eur?.p || null;
+}
 /** Baixa els valors nous de cada fons. Retorna els fons que han fallat. */
 export async function refresh(ids) {
   const failed = [], ccy = new Set();
@@ -164,5 +187,6 @@ export async function refresh(ids) {
   const old = db.txs.map(t => t.d).sort()[0] || iso(new Date()), year = addDays(iso(new Date()), -3650);
   await Promise.all([...ccy].map(c => load('FX:' + c, 'fx', { ccy: c }, addDays(old < year ? old : year, -10)).catch(() => failed.push('FX:' + c))));
   if (db.accounts.some(a => a.kind === HOUSE)) await loadHousing();
+  if (db.loans.some(l => l.var)) await loadEuribor();
   cache.at = Date.now(); saveCache(); return failed;
 }

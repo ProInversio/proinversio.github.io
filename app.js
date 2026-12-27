@@ -1,5 +1,5 @@
 import { replay, xirr, at, addDays, parseNum, parseEur, parsePrice, parseImport, sortTx, versus, rebalance, due, isCrypto, guessRegion, REGIONS, EPS } from './core.js';
-import { db, cache, save, uid, backup, restore, combine, MIRROR, refresh, search, INDEXES, indexKey, indexName, terOf, inUse, hooks, needsBackup, HOUSE } from './store.js';
+import { db, cache, save, uid, backup, restore, combine, MIRROR, refresh, search, INDEXES, indexKey, indexName, terOf, inUse, hooks, needsBackup, HOUSE, GUEST } from './store.js';
 import { fund, reset, prices, fxAt, hasFx, summary, history, backdate, guessed, atMarket, since, dealGain, importDue } from './calc.js';
 import { pushState, enablePush, disablePush, testPush } from './push.js';
 import { sync, join, newCode, validCode } from './sync.js';
@@ -12,6 +12,7 @@ import { TABS, renderAccounts, accountSheet, billForm, cushionSheet, versusSheet
 import { closeMonth, newMilestone, goldSheet, brokerSheet, dailyCopy, copiesSheet, searchSheet } from './extres.js';
 import { divForm, noteForm, notesList, notesFor } from './mapa.js';
 import { variableForm, switchSheet, goodForm, workForm, reviewLoans, sweepFiles } from './pagaments.js';
+import { shareSheet, publish, loadGuest, guestBar, forbidden } from './mira.js';
 import { losses } from './renda.js';
 import { repeatSheet, pickBar, pickDelete, pickEdit } from './diari.js';
 import { parseBroker } from './brokers.js';
@@ -51,9 +52,10 @@ function draw() {
   $('#refresh').classList.toggle('spin', view.busy); $('#hide').setAttribute('aria-pressed', db.ui.hide);
   main.className = P === 'inv' ? '' : 'duo'; $('#ports').setAttribute('aria-label', P === 'acc' ? 'Comptes' : 'Carteres');
   if (P === 'acc') renderAccounts(); else if (P === 'tools') main.innerHTML = toolList(); else if (P === 'home') renderHome(); else if (db.ui.port === 'watch') renderWatch(); else renderInv();
+  if (GUEST && db.ports.length) main.insertAdjacentHTML('afterbegin', guestBar());
 }
 const deposits = () => dueDeposits(today()).map(a => `<div class="warn row"><span><b>${esc(a.name)}</b> ${a.ended ? `va vèncer ${theDay(a.ended, { day: 'numeric', month: 'long' })} i ja no creix` : a.end === today() ? 'venç avui' : `venç ${theDay(a.end, { day: 'numeric', month: 'long' })}`}.</span><button class="btn" data-account="${esc(a.id)}">Obre'l</button></div>`).join('');
-function lateImport() { const n = Date.now() > (db.ui.laterImp || 0) && importDue(today()); return n ? `<div class="warn"><b>Fa ${n} dies que no hi ha cap compra nova.</b> Si n'has fet, importa l'extracte.<div class="acts"><button class="btn p" data-import>Importa'l</button><button class="btn" data-laterimp>Més tard</button></div></div>` : ''; }
+function lateImport() { const n = !GUEST && Date.now() > (db.ui.laterImp || 0) && importDue(today()); return n ? `<div class="warn"><b>Fa ${n} dies que no hi ha cap compra nova.</b> Si n'has fet, importa l'extracte.<div class="acts"><button class="btn p" data-import>Importa'l</button><button class="btn" data-laterimp>Més tard</button></div></div>` : ''; }
 /** El que té data: interessos que canvien i dipòsits que vencen. */
 function tidy() { const l = db.accounts.map(a => rollAccount(a, today())); if (l.some((a, i) => a !== db.accounts[i])) { db.accounts = l; save(); } reviewLoans(); }
 const START = `<div class="card empty"><h2>Comença la teva cartera</h2><p class="note">Crea'n una i afegeix-hi compres, o carrega una còpia que ja tinguis.</p>
@@ -87,7 +89,7 @@ function renderHome() {
   };
   const mile = newMilestone(); if (mile && !view.notes.includes(mile)) view.notes.push(mile);
   main.innerHTML = `${notes()}${stale(S)}${deposits()}${lateImport()}
-  ${needsBackup(Date.now()) ? `<div class="warn"><b>${db.ui.saved ? 'Fa més de 30 dies que no deses cap còpia' : 'Encara no has desat cap còpia'}.</b> Les dades només són en aquest dispositiu: si s'esborren, es perden.<div class="acts"><button class="btn p" data-backup>Desa una còpia</button><button class="btn" data-later>Més tard</button></div></div>` : ''}
+  ${!GUEST && needsBackup(Date.now()) ? `<div class="warn"><b>${db.ui.saved ? 'Fa més de 30 dies que no deses cap còpia' : 'Encara no has desat cap còpia'}.</b> Les dades només són en aquest dispositiu: si s'esborren, es perden.<div class="acts"><button class="btn p" data-backup>Desa una còpia</button><button class="btn" data-later>Més tard</button></div></div>` : ''}
   <section class="hero"><div><div class="k">${owe ? 'Patrimoni net' : extra ? 'Patrimoni total' : 'Valor actual'}</div><div class="big">${eur(S.value + saved + home - owe)}</div>${S.prev ? `<p class="sum"><b class="${dir(S.day)}">${sgn(S.day)}</b> l'últim dia</p>` : ''}</div></section>
   ${homeList().filter(x => x[1]).map(([k]) => part[k]()).join('')}`;
 }
@@ -554,6 +556,7 @@ function settingsSheet() {
     <h2 class="sp">Bloqueig</h2><div id="lb"></div>
     <h2 class="sp">Aportacions periòdiques</h2><div class="acts" style="margin-top:8px"><button class="btn" data-rules>${db.rules.length ? `Gestiona (${db.rules.length})` : 'Configura-les'}</button></div>
     <h2 class="sp">Sincronització</h2><div id="sy"></div>
+    ${db.ports.length ? `<h2 class="sp">Comparteix una cartera</h2><p class="note">${db.share ? 'N\'hi ha una de compartida.' : 'Que la parella o la família la puguin mirar, sense poder canviar res.'}</p><div class="acts"><button class="btn" data-sharing>${db.share ? 'Canvia què es veu' : 'Comparteix'}</button></div>` : ''}
     <h2 style="margin-top:20px">Còpia de seguretat</h2><p class="note">Un fitxer amb totes les dades, per guardar-lo on vulguis.</p>
     <div class="acts"><button class="btn p" id="exp">Desa una còpia</button><button class="btn" data-restore>Carrega una còpia</button><button class="btn" data-copies>Còpies dels últims dies</button></div>
     <h2 class="sp">Avisos</h2><div id="pu"></div>
@@ -695,7 +698,7 @@ async function refreshAll(force) {
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (b.type === 'submit' && b.form) return;
+  if (b.type === 'submit' && b.form) return; if (GUEST && forbidden(b)) return toast('Aquesta cartera només es pot mirar');
   if (d.go && sheet.open) close();
   if (d.tool) openTool(d.tool); else if ('search' in d) openSearch(); else if (d.acc) { view.acc = d.acc; render(); scrollTo(0, 0); } else if (d.bill) billForm(d.bill); else if ('cushion' in d) cushionSheet(); else if ('versus' in d) versusSheet(d.versus); else if (d.hr) { view.hr = d.hr; render(); } else if ('gold' in d) goldSheet(update); else if ('copies' in d) copiesSheet(); else if ('theme' in d) { db.ui.theme = d.theme || undefined; save(); theme(); $$('[data-theme]', sheet).forEach(x => x.setAttribute('aria-pressed', x === b)); render(); } else if (d.editaccount) accountForm(d.editaccount); else if (d.goal) goalForm(d.goal); else if (d.account) d.account[0] === '+' ? accountForm(d.account) : accountSheet(d.account); else if ('cash' in d) cashSheet(); else if (d.editloan) loanForm(d.editloan); else if (d.loan) d.loan === '+' ? loanForm('+') : loanSheet(d.loan); else if (d.cost) costForm(d.cost); else if (d.pend) pendForm(d.pend); else if ('seen' in d) { view.notes = []; render(); }
   else if (d.go) { if (d.port) db.ui.port = d.port; save(); go(d.go, d.sec); }
@@ -705,7 +708,7 @@ document.addEventListener('click', e => {
   else if (d.by) { view.by = d.by; render(); } else if ('targets' in d) targetSheet(); else if ('rules' in d) rulesSheet(); else if (d.rule) ruleForm(d.rule);
   else if (d.fund) fundSheet(d.fund); else if (d.tx) txSheet(db.txs.find(t => t.id === d.tx));
   else if (d.addfor) txSheet(null, d.addfor); else if (d.editfund) fundForm(d.editfund);
-  else if (b.id === 'add') addSheet(); else if ('watchnew' in d) watchNew(); else if ('addtx' in d) txSheet(); else if ('import' in d) importSheet(); else if ('backup' in d) saveCopy(); else if (d.div) divForm(d.div); else if (d.note) noteForm(d.note); else if ('notes' in d) notesList(); else if ('losses' in d) losses(); else if (d.good) goodForm(d.good); else if (d.work) workForm(d.work); else if (d.varloan) variableForm(d.varloan); else if ('switch' in d) switchSheet(d.switch);
+  else if (b.id === 'add') addSheet(); else if ('watchnew' in d) watchNew(); else if ('addtx' in d) txSheet(); else if ('import' in d) importSheet(); else if ('backup' in d) saveCopy(); else if (d.div) divForm(d.div); else if (d.note) noteForm(d.note); else if ('notes' in d) notesList(); else if ('losses' in d) losses(); else if ('sharing' in d) shareSheet(); else if (d.good) goodForm(d.good); else if (d.work) workForm(d.work); else if (d.varloan) variableForm(d.varloan); else if ('switch' in d) switchSheet(d.switch);
   else if ('repeat' in d) repeatSheet({ port: realPort(), settle, go, update }); else if ('pick' in d) { view.pick = view.pick ? null : new Set(); render(); } else if ('pickall' in d) { view.pick = new Set(view.pick.size ? [] : found(mine()).map(t => t.id)); render(); } else if ('pickdel' in d) pickDelete(); else if ('pickedit' in d) pickEdit(); else if ('laterimp' in d) { db.ui.laterImp = Date.now() + 14 * 864e5; save(); render(); }
   else if ('later' in d) { db.ui.later = Date.now() + 7 * 864e5; save(); render(); } else if ('restore' in d) restoreFile();
   else if (b.id === 'settings' || 'openset' in d) settingsSheet(); else if (b.id === 'hide') { db.ui.hide = !db.ui.hide; save(); render(); }
@@ -715,16 +718,22 @@ document.addEventListener('change', e => { const id = e.target.dataset?.pk; if (
 document.addEventListener('change', e => { if (e.target.id === 'extra') { view.extra = Math.max(0, parseEur(e.target.value) || 0); render(); } });
 document.addEventListener('change', e => { const k = { qy: 'year', qt: 'type' }[e.target.id]; if (k) { view[k] = e.target.value; $('#ql').innerHTML = txRows(found(mine())); } else if (e.target.id === 'ix') { db.ui.index = e.target.value; save(); render(); update(true); } });
 document.addEventListener('input', e => { if (e.target.id === 'q') { view.q = e.target.value; $('#ql').innerHTML = txRows(found(mine())); } });
-const openSearch = () => searchSheet([['data-go="home"', 'Inici', 'Apartat'], ['data-go="inv"', 'Inversions', 'Apartat', 'carteres fons'], ['data-go="acc" data-sec="savings"', 'Estalvi', 'Comptes', 'compte interessos'], ['data-go="acc" data-sec="home"', 'Casa', 'Comptes', 'index preu habitatge ibi'], ['data-go="acc" data-sec="loans"', 'Préstecs', 'Comptes', 'hipoteca'], ['data-import', 'Importa moviments', 'Afegeix', 'extracte myinvestor trading 212 revolut'], ['data-div="+"', 'Apunta un dividend', 'Afegeix'], ['data-notes', 'Notes al gràfic', 'Inversions'], ['data-repeat', 'Les compres de cada mes', 'Afegeix', 'repetir mensual aportació'], ['data-gold', 'Afegeix or físic', 'Afegeix'], ['data-cushion', 'Coixí per a imprevistos', 'Estalvi'], ['data-versus', 'Avançar o estalviar?', 'Préstecs', 'hipoteca amortitzar'], ['data-copies', 'Còpies dels últims dies', 'Configuració', 'recuperar'], ['data-openset', 'Configuració', 'Avisos, sincronització, aspecte', 'qr bloqueig giny fosc clar inici']]);
+/** Algú altre mira una cartera compartida: es baixa, i es torna a baixar quan hi torna al cap d'una estona. */
+async function watchOnly() {
+  document.body.classList.add('guest'); main.innerHTML = '<div class="card empty"><p class="note">Obrint la cartera…</p></div>'; let last = 0;
+  const load = async () => { const bad = await loadGuest(); if (bad && (!db.ports.length || bad.includes('ja no'))) { db.ports = []; main.innerHTML = `<div class="card empty"><h2>${esc(bad)}</h2><div class="acts"><button class="btn p" onclick="location.reload()">Torna-ho a provar</button></div></div>`; return; } last = Date.now(); render(); update(true); };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 5 * 6e4) load(); }); await load();
+}
+const openSearch = () => searchSheet([['data-go="home"', 'Inici', 'Apartat'], ['data-go="inv"', 'Inversions', 'Apartat', 'carteres fons'], ['data-go="acc" data-sec="savings"', 'Estalvi', 'Comptes', 'compte interessos'], ['data-go="acc" data-sec="home"', 'Casa', 'Comptes', 'index preu habitatge ibi'], ['data-go="acc" data-sec="loans"', 'Préstecs', 'Comptes', 'hipoteca'], ['data-import', 'Importa moviments', 'Afegeix', 'extracte myinvestor trading 212 revolut'], ['data-div="+"', 'Apunta un dividend', 'Afegeix'], ['data-notes', 'Notes al gràfic', 'Inversions'], ['data-repeat', 'Les compres de cada mes', 'Afegeix', 'repetir mensual aportació'], ['data-gold', 'Afegeix or físic', 'Afegeix'], ['data-cushion', 'Coixí per a imprevistos', 'Estalvi'], ['data-versus', 'Avançar o estalviar?', 'Préstecs', 'hipoteca amortitzar'], ['data-sharing', 'Comparteix una cartera', 'Configuració', 'parella familia enllaç mirar'], ['data-copies', 'Còpies dels últims dies', 'Configuració', 'recuperar'], ['data-openset', 'Configuració', 'Avisos, sincronització, aspecte', 'qr bloqueig giny fosc clar inici']]);
 let rw = innerWidth; addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; render(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { update(); pull(); } });
-addEventListener('hashchange', joinFromLink);
+addEventListener('hashchange', () => { if (GUEST || location.hash.startsWith('#mira=')) location.reload(); else joinFromLink(); });
 // Treu l'ampliació que hagi pogut quedar d'abans.
 if (matchMedia('(display-mode: standalone)').matches) $('meta[name=viewport]').content += ',maximum-scale=1';
-sweepFiles().catch(() => {});
+if (!GUEST) sweepFiles().catch(() => {});
 const mended = db.accounts.map(mendRate); if (mended.some((a, i) => a !== db.accounts[i])) { db.accounts = mended; save(); }
-on.update = update; { const saved = hooks.saved; hooks.saved = () => { saved?.(); dailyCopy(); }; } dailyCopy(); theme();
-guard(); render(); update().then(pull); joinFromLink(); openShared(); navigator.storage?.persist?.();
+on.update = update; { const saved = hooks.saved; hooks.saved = () => { saved?.(); if (!GUEST) dailyCopy(); }; } if (!GUEST) dailyCopy(); theme();
+if (GUEST) watchOnly(); else { guard(); render(); update().then(pull).then(() => publish()).catch(() => {}); joinFromLink(); openShared(); navigator.storage?.persist?.(); }
 if ('serviceWorker' in navigator) {
   const sw = navigator.serviceWorker, had = !!sw.controller; let fresh = false;
   const swap = () => { if (fresh && !sheet.open && !document.activeElement?.matches('input,textarea')) location.reload(); };

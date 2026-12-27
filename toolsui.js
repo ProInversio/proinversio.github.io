@@ -1,6 +1,6 @@
 // Pestanya Eines: cada eina s'obre en una finestra i calcula amb els moviments de la cartera triada.
 import { replay, at, addDays, parseNum, parseEur, parseImport, sortTx, due, EPS } from './core.js';
-import { db, cache, uid, save, loadCpi, loadInfo, loadHousing, terOf, HOUSE } from './store.js';
+import { db, cache, uid, save, loadCpi, loadInfo, loadHousing, terOf, HOUSE, GUEST } from './store.js';
 import { fund, prices, fxAt, summary, history, backdate, costsOf, guessed, atMarket, since } from './calc.js';
 import * as T from './tools.js';
 import { lineChart } from './chart.js';
@@ -330,5 +330,5 @@ export const openTool = k => TOOLS.flatMap(g => g[1]).find(t => t[0] === k)[2]()
 export function toolList() {
   const { idx, h } = data(), M = T.byMonth(idx), y = Object.keys(M).sort().at(-1), { now } = T.drawdown(idx), g = db.goals[0], hint = {
     months: y && `${y}: ${pct(M[y].total)}`, falls: h.length > 1 && (now > -.0005 ? 'Al màxim' : pct(now)), goals: g && share(Math.min(1, goalValue(g) / g.target), 0), wealth: (db.accounts.length || db.loans.length || db.goods.length) && eur(summary(db.txs, today()).value + cash() + homes() + things() - debt()), limit: pensions().size && !db.txs.some(t => pensions().has(t.p) && lateOpen(t, today().slice(0, 4))) && eur(Math.max(0, T.PENSION_MAX - pensionPut(today().slice(0, 4)))) + ' lliures' };
-  return TOOLS.map(([n, l]) => `<section class="card"><h2>${n}</h2><ul class="list">${l.map(([k, t]) => `<li><button class="item tool" data-tool="${k}"><span class="n">${t}</span><span class="r s">${hint[k] || ''}</span></button></li>`).join('')}</ul></section>`).join('');
+  return (GUEST ? TOOLS.filter(([n]) => n === 'Entendre la cartera' || n === 'Ajuda') : TOOLS).map(([n, l]) => `<section class="card"><h2>${n}</h2><ul class="list">${l.map(([k, t]) => `<li><button class="item tool" data-tool="${k}"><span class="n">${t}</span><span class="r s">${hint[k] || ''}</span></button></li>`).join('')}</ul></section>`).join('');
 }

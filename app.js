@@ -11,6 +11,7 @@ import { toolList, openTool, goalForm, accountForm, cashSheet, loanForm, loanShe
 import { TABS, renderAccounts, accountSheet, billForm, cushionSheet, versusSheet, dueDeposits } from './comptes.js';
 import { closeMonth, newMilestone, goldSheet, brokerSheet, dailyCopy, copiesSheet, searchSheet } from './extres.js';
 import { divForm, noteForm, notesList, notesFor } from './mapa.js';
+import { losses } from './renda.js';
 import { repeatSheet, pickBar, pickDelete, pickEdit } from './diari.js';
 import { parseBroker } from './brokers.js';
 import { qrSvg } from './qr.js';
@@ -703,7 +704,7 @@ document.addEventListener('click', e => {
   else if (d.by) { view.by = d.by; render(); } else if ('targets' in d) targetSheet(); else if ('rules' in d) rulesSheet(); else if (d.rule) ruleForm(d.rule);
   else if (d.fund) fundSheet(d.fund); else if (d.tx) txSheet(db.txs.find(t => t.id === d.tx));
   else if (d.addfor) txSheet(null, d.addfor); else if (d.editfund) fundForm(d.editfund);
-  else if (b.id === 'add') addSheet(); else if ('watchnew' in d) watchNew(); else if ('addtx' in d) txSheet(); else if ('import' in d) importSheet(); else if ('backup' in d) saveCopy(); else if (d.div) divForm(d.div); else if (d.note) noteForm(d.note); else if ('notes' in d) notesList();
+  else if (b.id === 'add') addSheet(); else if ('watchnew' in d) watchNew(); else if ('addtx' in d) txSheet(); else if ('import' in d) importSheet(); else if ('backup' in d) saveCopy(); else if (d.div) divForm(d.div); else if (d.note) noteForm(d.note); else if ('notes' in d) notesList(); else if ('losses' in d) losses();
   else if ('repeat' in d) repeatSheet({ port: realPort(), settle, go, update }); else if ('pick' in d) { view.pick = view.pick ? null : new Set(); render(); } else if ('pickall' in d) { view.pick = new Set(view.pick.size ? [] : found(mine()).map(t => t.id)); render(); } else if ('pickdel' in d) pickDelete(); else if ('pickedit' in d) pickEdit(); else if ('laterimp' in d) { db.ui.laterImp = Date.now() + 14 * 864e5; save(); render(); }
   else if ('later' in d) { db.ui.later = Date.now() + 7 * 864e5; save(); render(); } else if ('restore' in d) restoreFile();
   else if (b.id === 'settings' || 'openset' in d) settingsSheet(); else if (b.id === 'hide') { db.ui.hide = !db.ui.hide; save(); render(); }

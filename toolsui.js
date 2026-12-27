@@ -7,6 +7,7 @@ import { lineChart } from './chart.js';
 import { esc, money, eur0, num, pct, date, dir, theDay, ofDay } from './format.js';
 import { accountSheet, startAccount, leaveAccount, cameFrom, advanceForm, loanFile } from './comptes.js';
 import { monthClose, milestones, weights, currencies } from './extres.js';
+import { taxSummary, sellToday, losses } from './renda.js';
 import { heatmap, movers, allAtOnce, tracking, income, feeByFund } from './mapa.js';
 import { $, $$, sheet, view, today, colorOf, col, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, erasing, on, seg, legend, say, show, close, changed, term, WORDS, sinceNote } from './ui.js';
 
@@ -315,7 +316,7 @@ function glossary() { show('Glossari', `<p class="note" style="margin-top:0">Qua
 
 export const TOOLS = [
   ['Entendre la cartera', [['movers', 'Qui ha guanyat i qui ha perdut', movers], ['heat', 'Mapa de colors', heatmap], ['months', 'Rendiment per mesos', months], ['origin', 'D\'on ve el guany', origin], ['real', 'Guany real, sense inflació', real], ['falls', 'Caigudes', falls], ['risk', 'Volatilitat', risk], ['compare', 'Compara fons', compare], ['tracking', 'Cada fons i el seu índex', tracking], ['lump', 'I si ho haguessis posat tot de cop?', allAtOnce], ['income', 'Dividends i interessos', income], ['weights', 'Com ha canviat el repartiment', weights], ['currencies', 'Quant depens de cada moneda', currencies], ['twins', 'Fons repetits', twins], ['companies', 'Empreses principals', companies], ['wrapped', 'Resum de l\'any', wrapped]]],
-  ['Costos i impostos', [['fees', 'Comissions', fees], ['feefund', 'Què et costarà cada fons', feeByFund], ['withdraw', 'Simula una retirada', withdraw], ['limit', 'Límit del pla de pensions', limit], ['files', 'Informe en PDF i Excel', files]]],
+  ['Costos i impostos', [['fees', 'Comissions', fees], ['feefund', 'Què et costarà cada fons', feeByFund], ['tax', 'Resum per a la renda', taxSummary], ['selltoday', 'Si venguessis avui', sellToday], ['losses', 'Pèrdues pendents', losses], ['withdraw', 'Simula una retirada', withdraw], ['limit', 'Límit del pla de pensions', limit], ['files', 'Informe en PDF i Excel', files]]],
   ['Planificar', [['goals', 'Objectius d\'estalvi', goals], ['future', 'Projecció a 5, 10 i 20 anys', future], ['whatif', 'Què passaria si…', whatIf], ['calendar', 'Calendari d\'aportacions', calendar]]],
   ['Patrimoni', [['wealth', 'Tot el patrimoni', wealth], ['month', 'Tancament de mes', monthClose], ['miles', 'Fites', milestones]]],
   ['Ajuda', [['glossary', 'Glossari', glossary]]]

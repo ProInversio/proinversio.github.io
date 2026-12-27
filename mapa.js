@@ -94,9 +94,14 @@ export async function tracking() {
 
 /* ---------- Dividends i interessos ---------- */
 export const divGross = x => x.eur + (x.tax || 0);
+/** Interessos nets de cada compte en un any: [{ a, net }]. */
+export function interestOf(y) {
+  const a = `${+y - 1}-12-31`, b = y === today().slice(0, 4) ? today() : `${y}-12-31`;
+  return db.accounts.filter(x => x.bal[0][2] || x.rate || x.was).map(x => ({ a: x, net: T.interest(x.bal, b) - T.interest(x.bal, a) + sum((x.paid || []).filter(p => p[0] > a && p[0] <= b), p => p[1] - p[2]) }));
+}
 export function income() {
   const P = new Set(mine().map(t => t.p)), l = db.divs.filter(x => db.ui.port === 'all' || db.ui.port === 'watch' || x.p === db.ui.port || P.has(x.p) && db.ui.port === x.p).sort((a, b) => a.d < b.d ? 1 : -1), acc = db.accounts.filter(a => a.bal[0][2] || a.rate || a.was), t = today(), year = t.slice(0, 4);
-  const int = y => { const a = `${+y - 1}-12-31`, b = y === year ? t : `${y}-12-31`, extra = x => sum((x.paid || []).filter(p => p[0] > a && p[0] <= b), p => p[1] - p[2]); return sum(acc, x => T.interest(x.bal, b) - T.interest(x.bal, a) + extra(x)); };
+  const int = y => sum(interestOf(y), x => x.net);
   const ys = [...new Set([year, ...l.map(x => x.d.slice(0, 4)), ...acc.flatMap(x => { const a = +x.bal[0][0].slice(0, 4); return Array.from({ length: +year - a + 1 }, (_, i) => String(a + i)); })])].sort().reverse(), rows = ys.map(y => ({ y, d: sum(l.filter(x => x.d.startsWith(y)), x => x.eur), i: int(y) })), L = addDays(t, -365), last = sum(l.filter(x => x.d > L), x => x.eur);
   show('Dividends i interessos', `<p class="mid up">${sgn(rows[0].d + rows[0].i)}</p><p style="margin:0">cobrats aquest any, ja sense la retenció.</p>${kv(rows.filter(r => r.d || r.i > .005).map(r => [r.y, sgn(r.d + r.i), [r.d && `Dividends ${eur(r.d)}`, r.i > .005 && `Interessos de l'estalvi ${eur(r.i)}`].filter(Boolean).join(' · ')]))}
     ${last ? `<p class="note">Els dividends dels últims 12 mesos són ${eur(last)}, uns ${eur(last / 12)} al mes.</p>` : ''}<h2 class="sp">Dividends</h2>${l.length ? `<ul class="list">${l.map(x => `<li><button class="item" data-div="${esc(x.id)}"><span class="n">${esc(fund(x.f).name)}</span><span class="r v up">${sgn(x.eur)}</span><span class="s">${date(x.d)}</span>${x.tax ? `<span class="r s">${eur(x.tax)} retinguts</span>` : ''}</button></li>`).join('')}</ul>` : '<p class="note">Els fons d\'acumulació, com la majoria de fons indexats, no en paguen: ho reinverteixen sols i ja es veu al seu valor. Això és per a accions i ETF que sí que reparteixen.</p>'}

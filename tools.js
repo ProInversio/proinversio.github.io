@@ -214,6 +214,21 @@ export const TAX_YEAR = '2026';
 export const PENSION_MAX = 1500;
 export function savingsTax(base) { let t = 0, lo = 0; for (const [hi, r] of TAX) { if (base <= lo) break; t += (Math.min(base, hi) - lo) * r; lo = hi; } return t; }
 export function taxOn(gain, already = 0) { return Math.max(0, savingsTax(Math.max(0, already + gain)) - savingsTax(Math.max(0, already))); }
+/**
+ * Base de l'estalvi d'un any. gp: guanys menys pèrdues de vendes; rcm: dividends i interessos íntegres; pending: pèrdues d'altres anys [{ y, k: 'gp' | 'rcm', v }].
+ * Cada grup es compensa amb ell mateix i, si en sobra, amb l'altre fins al 25 % del que tingui de positiu. Les pendents duren 4 anys i van de la més vella a la més nova.
+ */
+export function settleTax(gp, rcm, pending, year) {
+  const pos = { gp: Math.max(0, gp), rcm: Math.max(0, rcm) }, neg = { gp: Math.max(0, -gp), rcm: Math.max(0, -rcm) }, cap = { gp: pos.gp * .25, rcm: pos.rcm * .25 }, other = { gp: 'rcm', rcm: 'gp' }, used = [];
+  const cross = (k, v) => { const o = other[k], x = Math.min(v, cap[o], pos[o]); pos[o] -= x; cap[o] -= x; return x; };
+  for (const k of ['gp', 'rcm']) neg[k] -= cross(k, neg[k]);
+  const old = pending.filter(p => p.y < year && p.y >= year - 4).sort((a, b) => a.y - b.y).map(p => ({ ...p, left: p.v }));
+  for (const p of old) { const x = Math.min(p.left, pos[p.k]); pos[p.k] -= x; p.left -= x; }
+  for (const p of old) p.left -= cross(p.k, p.left);
+  for (const p of old) if (p.v - p.left > .005) used.push({ y: p.y, k: p.k, v: p.v - p.left });
+  const base = pos.gp + pos.rcm;
+  return { base, tax: savingsTax(base), used, left: old.filter(p => p.left > .005), fresh: ['gp', 'rcm'].filter(k => neg[k] > .005).map(k => ({ k, v: neg[k] })) };
+}
 /** Ven `eur` euros d'un fons amb FIFO sobre tots els moviments no de pensions. */
 export function simulateSale(txs, f, n, px, fx, today) {
   const st = replay([...txs, { id: '_sim', p: '_', f, d: today, t: 'sell', n, px, fx }]), s = st.sales.at(-1);

@@ -54,3 +54,10 @@ test('Solell només pot fer servir la sincronització', async () => {
   for (const p of ['/prices?symbol=A', '/search?q=a', '/fx?ccy=USD', '/key']) assert.equal((await ask(p)).status, 403);
   for (const p of ['/subscribe', '/test']) assert.equal((await ask(p, {})).status, 403); assert.equal((await ask('/sync-get', { id }, O + '.evil.example')).status, 403);
 });
+test('Canals, sense Origin, només pot fer servir la sincronització', async () => {
+  const env = { SUBS: kv() }, id = 'b'.repeat(43), ask = (path, body, h = { 'X-Canals': '1' }) => worker.fetch(new Request('https://w' + path, { headers: h, ...(body && { method: 'POST', body: JSON.stringify(body) }) }), env);
+  const r = await ask('/sync-put', { id, data: 'ab.cd' }); assert.equal(r.status, 200); assert.equal(r.headers.get('Access-Control-Allow-Origin'), null); assert.equal((await (await ask('/sync-get', { id })).json()).data, 'ab.cd');
+  for (const p of ['/prices?symbol=A', '/search?q=a', '/fx?ccy=USD', '/key']) assert.equal((await ask(p)).status, 403);
+  for (const p of ['/subscribe', '/test']) assert.equal((await ask(p, {})).status, 403);
+  for (const h of [{}, { 'X-Canals': '0' }, { 'X-Canals': '1', Origin: 'https://evil.example' }]) assert.equal((await ask('/sync-get', { id }, h)).status, 403);
+});

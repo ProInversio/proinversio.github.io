@@ -2,6 +2,7 @@
 // Només llegeix valors públics de fons. No rep ni desa imports ni participacions.
 const ORIGINS = /^(https:\/\/proinversio\.github\.io|http:\/\/localhost:\d+)$/;
 // Solell (l'app de consum) només hi desa i en llegeix dades xifrades; no pot fer servir els preus ni els avisos.
+// Les apps natives de Canals no envien Origin i s'identifiquen amb la capçalera X-Canals: també només la sincronització.
 const SYNC_ONLY = 'https://solell-app.github.io', SYNC_PATHS = ['/sync-get', '/sync-put'];
 const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36', Accept: '*/*' };
 const Y = 'https://query1.finance.yahoo.com';
@@ -201,8 +202,8 @@ const PUSH_PATHS = ['/key', '/subscribe', '/unsubscribe', '/test', '/sync-get', 
 export default {
   async scheduled(ev, env, ctx) { ctx.waitUntil(daily(env)); },
   async fetch(req, env) {
-    const o = req.headers.get('Origin') || '', url = new URL(req.url), ok = ORIGINS.test(o) || o === SYNC_ONLY && SYNC_PATHS.includes(url.pathname), isPush = PUSH_PATHS.includes(url.pathname);
-    const h = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin', ...(ok && { 'Access-Control-Allow-Origin': o }) };
+    const o = req.headers.get('Origin') || '', url = new URL(req.url), ok = ORIGINS.test(o) || (o === SYNC_ONLY || !o && req.headers.get('X-Canals') === '1') && SYNC_PATHS.includes(url.pathname), isPush = PUSH_PATHS.includes(url.pathname);
+    const h = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin', ...(ok && o && { 'Access-Control-Allow-Origin': o }) };
     const out = (s, b) => new Response(JSON.stringify(b), { status: s, headers: h });
     if (!ok) return out(403, { error: 'Origen no permès' });
     if (req.method !== (isPush && url.pathname !== '/key' ? 'POST' : 'GET')) return out(405, { error: 'Mètode no permès' });

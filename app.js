@@ -191,7 +191,7 @@ function txList(txs) {
   <input type="search" id="q" value="${esc(view.q)}" placeholder="Busca fons, notes o #etiquetes" aria-label="Busca moviments" style="margin-top:12px">
   <div class="two"><select id="qy" aria-label="Any" style="margin-top:8px">${opt('', 'Tots els anys', view.year)}${ys.map(y => opt(y, y, view.year)).join('')}</select><select id="qt" aria-label="Tipus" style="margin-top:8px">${opt('', 'Tots els tipus', view.type)}${Object.entries(TYPE).map(([k, n]) => opt(k, n, view.type)).join('')}</select></div>
   <ul class="list" id="ql">${txRows(found(txs))}</ul>${view.pick ? pickBar() : ''}<p class="note">A les compres, el guany és el d'avui, també si després ho has traspassat a un altre fons. A les vendes, el que vas cobrar. Als traspassos, el que portaves guanyat aquell dia.</p>
-  <div class="row sp"><h2>Comissions del compte</h2><button class="btn" data-cost="+">Afegeix</button></div><p class="note">La gestió i la custòdia que et cobren a part. Es resten del guany, de la TIR i del gràfic.</p>
+  <div class="row sp"><h2>Comissions del compte</h2><button class="btn" data-cost="+">Afegeix</button></div><p class="note">La gestió i la custòdia que et cobren a part. Van a part: el guany, la TIR i el gràfic no les resten, igual que a MyInvestor.</p>
   <ul class="list">${db.costs.filter(c => db.ui.port === 'all' || c.p === db.ui.port).sort((x, y) => x.d < y.d ? 1 : -1).map(c => `<li><button class="item" data-cost="${esc(c.id)}"><span class="n">${esc(c.name)}</span><span class="r v">${sgn(-c.eur)}</span><span class="s">${date(c.d)}</span></button></li>`).join('')}</ul>`;
 }
 /* ---------- Compres en curs: demanades, però encara sense preu ni participacions ---------- */

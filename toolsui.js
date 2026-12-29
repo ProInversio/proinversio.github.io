@@ -47,9 +47,9 @@ function months() {
     ${ys.length ? `<div class="scroll"><table class="heat"><thead><tr><th>Mes</th>${ys.map(y => `<th>${y}</th>`).join('')}</tr></thead><tbody>${names.map((n, i) => `<tr><th>${n}</th>${ys.map(y => cell(M[y].m[i])).join('')}</tr>`).join('')}</tbody><tfoot><tr><th>Any</th>${ys.map(y => cell(M[y].total)).join('')}</tr></tfoot></table></div>` : '<p class="note">Encara no hi ha prou dies.</p>'}`);
 }
 function origin() {
-  const { S, ids } = data(), div = f => { const x = S.funds[f]; return fund(f).ccy === 'EUR' ? 0 : T.currencyGain(x.lots, x.px, fxAt(fund(f).ccy, today())); }, d = ids.reduce((a, f) => a + div(f), 0), m = S.gain + S.fees - d, of = v => S.cost ? `${pct(v / S.cost)} del que has posat` : '';
+  const { S, ids } = data(), div = f => { const x = S.funds[f]; return fund(f).ccy === 'EUR' ? 0 : T.currencyGain(x.lots, x.px, fxAt(fund(f).ccy, today())); }, d = ids.reduce((a, f) => a + div(f), 0), m = S.gain - d, of = v => S.cost ? `${pct(v / S.cost)} del que has posat` : '';
   show('D\'on ve el guany', kv([['Has posat', eur(S.cost), 'Cost de les participacions que encara tens'], ['Ha fet el mercat', sgn(m), of(m), dir(m)], [term('div'), sgn(d), ids.filter(f => fund(f).ccy !== 'EUR').map(f => `${esc(fund(f).name)} (${esc(fund(f).ccy)}): ${sgn(div(f))}`).join('<br>') || 'Tots els teus fons cotitzen en euros', dir(d)],
-    S.fees > .005 && ['Comissions del compte', sgn(-S.fees), 'Gestió i custòdia, cobrades a part'], ['Guany', sgn(S.gain), of(S.gain), dir(S.gain)], ['Val ara', eur(S.value)], Math.abs(S.realized) > .005 && ['Guany ja cobrat', sgn(S.realized), 'De les vendes que has fet', dir(S.realized)], S.divs > .005 && ['Dividends cobrats', sgn(S.divs), 'Ja sense la retenció', 'up']])
+    ['Guany', sgn(S.gain), of(S.gain), dir(S.gain)], ['Val ara', eur(S.value)], S.fees > .005 && ['Comissions del compte', sgn(-S.fees), 'Gestió i custòdia. Van a part i no es resten del guany'], Math.abs(S.realized) > .005 && ['Guany ja cobrat', sgn(S.realized), 'De les vendes que has fet', dir(S.realized)], S.divs > .005 && ['Dividends cobrats', sgn(S.divs), 'Ja sense la retenció', 'up']])
     + '<p class="note">Només es pot separar la divisa dels fons que cotitzen en una altra moneda. Un fons en euros que compra empreses americanes també es mou amb el dòlar, i aquí surt dins del mercat.</p>');
 }
 function falls() {

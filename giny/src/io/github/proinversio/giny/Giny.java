@@ -63,7 +63,7 @@ public class Giny extends AppWidgetProvider {
             v.setTextViewText(R.id.titol, nom); v.setTextViewText(R.id.valor, "ProInversió"); v.setViewVisibility(R.id.dia, View.GONE); v.setViewVisibility(R.id.grafic, View.INVISIBLE); v.setTextViewText(R.id.total, "");
             v.setTextViewText(R.id.peu, avis != null ? avis : connectat ? "Carregant…" : "Toca per connectar-lo"); v.setViewVisibility(R.id.peu, View.VISIBLE); return v;
         }
-        double valor = num(p, k + "valor"), cost = num(p, k + "cost"), dia = num(p, k + "dia"), abans = num(p, k + "anterior"), guany = valor - cost - num(p, k + "despeses"); double[] q = corba(p.getString(k + "corba", "")); double tres = q == null ? 0 : q[q.length - 1] - q[0]; boolean amaga = p.getBoolean("amaga", false);
+        double valor = num(p, k + "valor"), cost = num(p, k + "cost"), dia = num(p, k + "dia"), abans = num(p, k + "anterior"), guany = valor - cost; double[] q = corba(p.getString(k + "corba", "")); double tres = q == null ? 0 : q[q.length - 1] - q[0]; boolean amaga = p.getBoolean("amaga", false);
         NumberFormat e = NumberFormat.getCurrencyInstance(CA), t = NumberFormat.getPercentInstance(CA); t.setMinimumFractionDigits(2); t.setMaximumFractionDigits(2); e.setCurrency(java.util.Currency.getInstance("EUR"));
         String total = net ? q == null || valor == tres ? "–" : signe(tres) + t.format(tres / Math.abs(valor - tres)) : cost > 0 ? signe(guany) + t.format(guany / cost) : "–"; int sentit = dia > .004 ? 1 : dia < -.004 ? -1 : 0;
         // Amb els imports amagats, el títol i el número gran passen a ser el guany en percentatge.

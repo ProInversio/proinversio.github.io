@@ -31,7 +31,7 @@ import org.json.JSONObject;
 /** Llegeix les dades sincronitzades (xifrades) i en calcula el valor. Sense res d'Android, per poder-ho provar a l'ordinador. */
 final class Dades {
     static final String SERVEI = "https://proinversio-preus.ferro-app.workers.dev";
-    double valor, cost, despeses, dia, anterior;
+    double valor, cost, dia, anterior;
     String data = "";
     /** Guany de cada dia dels últims tres mesos, separat per comes. */
     String corba = "";
@@ -114,7 +114,6 @@ final class Dades {
     static Dades calcula(JSONObject rec, Map<String, TreeMap<String, Double>> memo) throws Exception {
         Dades r = new Dades(); Calendar c = Calendar.getInstance(); c.add(Calendar.DAY_OF_MONTH, -DIES - 10); String des = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.getTime()), avui = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
         c.add(Calendar.DAY_OF_MONTH, 10); String inici = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.getTime()); Map<String, TreeMap<String, Double>> tots = new HashMap<>(), divises = new HashMap<>(); TreeSet<String> dies = new TreeSet<>();
-        for (Iterator<String> it = rec.keys(); it.hasNext(); ) { String k = it.next(); if (k.startsWith("c:")) r.despeses += rec.getJSONObject(k).optDouble("eur", 0); }
         Map<String, TreeMap<String, Double>> canvis = new HashMap<>();
         Map<String, Posicio> ara0 = posicions(rec);
         for (Map.Entry<String, Posicio> e0 : ara0.entrySet()) {
@@ -146,8 +145,8 @@ final class Dades {
     }
     /** El guany de cada dia amb el que hi havia aleshores. Els fons que ja s'han venut o traspassat es valoren amb l'últim preu apuntat. */
     private static TreeMap<String, double[]> corba(JSONObject rec, TreeSet<String> dies, Map<String, TreeMap<String, Double>> tots, Map<String, TreeMap<String, Double>> divises) throws Exception {
-        TreeMap<String, double[]> r = new TreeMap<>(); List<JSONObject> comissions = new ArrayList<>(), dividends = new ArrayList<>();
-        for (Iterator<String> it = rec.keys(); it.hasNext(); ) { String k = it.next(); if (k.startsWith("c:")) comissions.add(rec.getJSONObject(k)); else if (k.startsWith("d:")) dividends.add(rec.getJSONObject(k)); }
+        TreeMap<String, double[]> r = new TreeMap<>(); List<JSONObject> dividends = new ArrayList<>();
+        for (Iterator<String> it = rec.keys(); it.hasNext(); ) { String k = it.next(); if (k.startsWith("d:")) dividends.add(rec.getJSONObject(k)); }
         for (String d : dies) {
             double g = 0, valor = 0; Map<String, Posicio> h = posicions(rec, d); if (h.isEmpty()) continue;
             for (Map.Entry<String, Posicio> e : h.entrySet()) {
@@ -155,7 +154,6 @@ final class Dades {
                 if (fx == null && !p.divisa.equals("EUR")) return new TreeMap<>();
                 double v = p.n * en(m, d) * (fx == null ? 1 : en(fx, d)); valor += v; g += v - p.cost;
             }
-            for (JSONObject c : comissions) if (c.optString("d").compareTo(d) <= 0) g -= c.optDouble("eur", 0);
             for (JSONObject c : dividends) if (c.optString("d").compareTo(d) <= 0) g += c.optDouble("eur", 0);
             r.put(d, new double[] {g, valor});
         }
@@ -165,7 +163,7 @@ final class Dades {
 
     /** Només el que és d'una cartera. */
     static JSONObject cartera(JSONObject rec, String id) throws Exception {
-        JSONObject r = new JSONObject(); for (Iterator<String> it = rec.keys(); it.hasNext(); ) { String k = it.next(); if (k.startsWith("f:") || k.equals("p:" + id) || "tcd".indexOf(k.charAt(0)) >= 0 && rec.getJSONObject(k).optString("p").equals(id)) r.put(k, rec.get(k)); } return r;
+        JSONObject r = new JSONObject(); for (Iterator<String> it = rec.keys(); it.hasNext(); ) { String k = it.next(); if (k.startsWith("f:") || k.equals("p:" + id) || "td".indexOf(k.charAt(0)) >= 0 && rec.getJSONObject(k).optString("p").equals(id)) r.put(k, rec.get(k)); } return r;
     }
     static JSONObject noms(JSONObject rec) throws Exception { JSONObject r = new JSONObject(); for (Iterator<String> it = rec.keys(); it.hasNext(); ) { String k = it.next(); if (k.startsWith("p:")) r.put(k.substring(2), rec.getJSONObject(k).optString("name")); } return r; }
     private static TreeMap<String, Double> habitatge() {

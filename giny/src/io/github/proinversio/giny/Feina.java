@@ -28,6 +28,6 @@ public class Feina extends JobService {
         } }.start();
         return true;
     }
-    private static void desa(SharedPreferences.Editor e, String k, Dades d) { e.putString(k + "valor", "" + d.valor).putString(k + "cost", "" + d.cost).putString(k + "despeses", "" + d.despeses).putString(k + "dia", "" + d.dia).putString(k + "anterior", "" + d.anterior).putString(k + "data", d.data).putString(k + "corba", d.corba); }
+    private static void desa(SharedPreferences.Editor e, String k, Dades d) { e.putString(k + "valor", "" + d.valor).putString(k + "cost", "" + d.cost).putString(k + "dia", "" + d.dia).putString(k + "anterior", "" + d.anterior).putString(k + "data", d.data).putString(k + "corba", d.corba); }
     @Override public boolean onStopJob(JobParameters j) { return true; }
 }

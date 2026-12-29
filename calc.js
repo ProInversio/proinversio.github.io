@@ -45,15 +45,15 @@ export function summary(txs, day) {
     x.day = real ? Math.max(0, x.n - fresh) * (quote(f, last[0]) - quote(f, prev[0])) + (x.n > EPS ? since : 0) : 0; x.dayPct = real ? quote(f, last[0]) / quote(f, prev[0]) - 1 : null;
     S.value += x.value; S.cost += x.cost; S.day += x.day; if (real) S.prev += x.value - x.day;
   }
-  // Una comissió és diner que has posat i ja no tens: compta com a aportació i es resta del guany.
-  S.fees = 0; for (const x of costsOf(txs, day)) { S.fees += x.eur; S.invested += x.eur; S.flows.push([x.d, -x.eur]); }
+  // Les comissions del compte van a part, com a MyInvestor: ni al guany ni al rendiment.
+  S.fees = costsOf(txs, day).reduce((a, x) => a + x.eur, 0);
   // Un dividend surt de la inversió i va a la butxaca, com una venda sense participacions.
   S.divs = 0; for (const x of divsOf(txs, day)) { S.divs += x.eur; S.invested -= x.eur; S.flows.push([x.d, x.eur]); }
-  S.gain = S.value - S.cost - S.fees; S.total = S.gain + S.realized + S.divs;
+  S.gain = S.value - S.cost; S.total = S.gain + S.realized + S.divs;
   return S;
 }
 export function history(txs, day) {
-  const h = merged(txs, day), cs = [...costsOf(txs, day), ...divsOf(txs, day).map(x => ({ d: x.d, eur: -x.eur }))].sort((a, b) => a.d < b.d ? -1 : 1); if (!cs.length) return h;
+  const h = merged(txs, day), cs = divsOf(txs, day).map(x => ({ d: x.d, eur: -x.eur })); if (!cs.length) return h;
   let i = 0, sum = 0; return h.map(p => { let now = 0; while (i < cs.length && cs[i].d <= p.d) now += cs[i++].eur; sum += now; return { ...p, gain: p.gain - sum, flow: p.flow + now }; });
 }
 function merged(txs, day) {

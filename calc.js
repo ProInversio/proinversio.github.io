@@ -69,7 +69,7 @@ export function dealGain(t, day) {
   if (!G) { G = {}; for (const p of new Set(db.txs.map(x => x.p))) { const st = replay(db.txs.filter(x => x.p === p)), add = (id, g) => { G[id] = (G[id] || 0) + g; };
     for (const f in st.pos) { const q = quote(f, day); for (const l of st.pos[f].lots) add(l.id, l.n * q - l.cost); }
     for (const s of st.sales) { for (const l of s.lots) add(l.id, l.gain); G['=' + s.id] = [s.gain, s.cost]; } for (const id in st.moves || {}) G['=' + id] = [st.moves[id].gain, st.moves[id].cost]; } }
-  const x = G['=' + t.id]; if (x) return { gain: x[0], cost: x[1] }; return { gain: G[t.id] ?? 0, cost: t.n * t.px * (t.fx || 1) + (t.fee || 0) };
+  const x = G['=' + t.id]; if (x) return { gain: x[0], cost: x[1] }; return { gain: G[t.id] ?? 0, cost: t.basis ?? t.n * t.px * (t.fx || 1) + (t.fee || 0) };
 }
 /** Posició inicial sense data real (open: true). Amb open: 'saldo' se sap què hi havia aquell dia, però no quan es va comprar. */
 export const guessed = t => t.open === true;

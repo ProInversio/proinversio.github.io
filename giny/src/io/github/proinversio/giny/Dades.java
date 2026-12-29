@@ -84,7 +84,7 @@ final class Dades {
             String f = t.getString("f"), port = t.optString("p") + "|", tipus = t.getString("t"); double n = t.getDouble("n"), px = t.getDouble("px");
             if (!out.containsKey(f) || !rec.has("p:" + t.optString("p"))) continue;
             out.get(f).propis.put(t.getString("d"), px);
-            if (tipus.equals("buy")) { cua(lots, port + f).add(new Lot(n, n * px * t.optDouble("fx", 1) + t.optDouble("fee", 0), t.getString("d"))); continue; }
+            if (tipus.equals("buy")) { cua(lots, port + f).add(new Lot(n, t.optDouble("basis", n * px * t.optDouble("fx", 1) + t.optDouble("fee", 0)), t.getString("d"))); continue; }
             List<Lot> trets = new ArrayList<>(); double falta = n, tret = 0; ArrayDeque<Lot> q = cua(lots, port + f);
             while (falta > 1e-6 && !q.isEmpty()) {
                 Lot l = q.peek(); double x = Math.min(l.n, falta), c = l.cost * x / l.n; trets.add(new Lot(x, c, l.d)); l.n -= x; l.cost -= c; falta -= x; tret += x; if (l.n <= 1e-6) q.poll();

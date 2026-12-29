@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { readXlsx, parseStatement, matchFund, plan, navBefore, settled } from '../statement.js'; import { makeXlsx } from '../files.js';
+import { replay } from '../core.js'; import { readXlsx, parseStatement, matchFund, plan, navBefore, settled } from '../statement.js'; import { makeXlsx } from '../files.js';
 const funds = { us5: { name: 'Vanguard U.S. 500' }, us: { name: 'iShares US Index' }, jp: { name: 'Fidelity MSCI Japan' }, pac: { name: 'Fidelity MSCI Pacific ex-Japan' }, eu: { name: 'Fidelity MSCI Europe' }, em: { name: 'iShares Emerging Markets Index' }, dw: { name: 'iShares Developed World' }, x: { name: 'Un altre', alias: ['NOM RAR'] } };
 const rows = [['TITULAR'], [], ['Fecha Operación', 'Fecha Valor', 'Movimiento', '', 'Importe', 'Saldo'], ['02/03/2026', '02/03/2026', 'Enviada desde Revolut', '', 200, 200], ['03/03/2026', '04/03/2026', 'FIDELITY MSCI JAPAN INDEX P AC', '', -100, 100], ['20/03/2026', '20/03/2026', 'IVA COM. GESTION 1T 2026', '', -.21, 99], ['20/03/2026', '20/03/2026', 'COM. GESTION 1T 2026', '', -1, 98], ['06/04/2026', '06/04/2026', 'EFECTIVO-EUR @ 0', '', -2, 96], ['07/04/2026', '08/04/2026', 'FIDELITY MSCI JAPAN INDEX P AC', '', -50, 46]];
 const P = [['2026-02-27', 9], ['2026-03-02', 10], ['2026-03-03', 11], ['2026-04-03', 12.5]], base = { p: 'p', map: { 'FIDELITY MSCI JAPAN INDEX P AC': 'jp' }, costs: [], nav: () => P, fx: () => 1 };
@@ -37,4 +37,13 @@ test('una compra en curs marxa quan arriba la de debò, i només aquella', () =>
   assert.equal(run(l, [t('A', '2026-12-22', 30.27, { p: 'q' })]), ''); assert.equal(run(l, [t('A', '2027-02-01', 30.27)]), '');
   assert.equal(run([o('a', 'A', '2026-12-21', 50), o('c', 'A', '2026-12-22', 50)], [t('A', '2026-12-22', 50)]), 'a'); // una compra només en treu una
   assert.equal(run(l, [t('A', '2026-12-22', 31.2)], () => 'USD'), 'a');
+});
+test('un moviment apuntat a mà es queda amb l\'import de l\'extracte', () => {
+  const st = parseStatement(rows), one = plan(st, { ...base, txs: [] }).add, near = one.map(t => ({ ...t, id: 'x' + t.id, px: t.px * 1.004 })), r = plan(st, { ...base, txs: near });
+  assert.equal(r.add.length, 0); assert.equal(r.fix.length, one.length); r.fix.forEach((t, i) => { assert.equal(t.id, near[i].id); assert.equal(t.n, near[i].n); assert.ok(Math.abs(t.n * t.px * (t.fx || 1) - one[i].n * one[i].px * (one[i].fx || 1)) < .006); });
+  const again = plan(st, { ...base, txs: r.fix }); assert.equal(again.fix.length, 0); assert.equal(again.same, one.length);
+});
+
+test('un fons traspassat de fora conserva el cost, però entra al rendiment pel que valia', () => {
+  const st = replay([{ id: 'a', p: 'p', f: 'jp', d: '2026-01-02', t: 'buy', n: 10, px: 10, basis: 90 }]); assert.equal(st.pos.jp.cost, 90); assert.equal(st.pos.jp.lots[0].cost, 90); assert.equal(st.invested, 100); assert.deepEqual(st.flows, [['2026-01-02', -100]]);
 });

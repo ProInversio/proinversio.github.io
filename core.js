@@ -47,7 +47,8 @@ export function applyTx(st, t) {
   const fx = t.fx || 1, fee = t.fee || 0;
   if (t.t === 'buy') {
     const p = position(st, t.f), cost = t.n * t.px * fx + fee;
-    p.lots.push({ n: t.n, cost, d: t.d, fx, id: t.id }); p.n += t.n; p.cost += cost;
+    // Un fons que arriba traspassat d'una altra banda (`basis`) conserva el que va costar, però al rendiment hi entra pel que valia aquell dia.
+    const own = t.basis ?? cost; p.lots.push({ n: t.n, cost: own, d: t.d, fx, id: t.id }); p.n += t.n; p.cost += own;
     st.invested += cost; st.flows.push([t.d, -cost]);
   } else if (t.t === 'sell') {
     const p = position(st, t.f), lots = takeLots(st, t);

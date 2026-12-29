@@ -85,13 +85,14 @@ export function settled(pend, txs, eur, ccy = () => 'EUR') {
  * Retorna els moviments nous, els que en substitueixen un de fet amb aportació periòdica i les posicions inicials corregides.
  */
 export function plan(st, { p, map, txs, costs, nav, fx }) {
-  const own = txs.filter(t => t.p === p), free = own.filter(t => !t.open), ids = new Set(txs.map(t => t.id)), out = { add: [], swap: [], open: [], drop: [], costs: [], same: 0, old: 0, wait: 0 }, all = [];
+  const own = txs.filter(t => t.p === p), free = own.filter(t => !t.open), ids = new Set(txs.map(t => t.id)), out = { add: [], swap: [], fix: [], open: [], drop: [], costs: [], same: 0, old: 0, wait: 0 }, all = [];
   for (const o of [...st.ops].sort((a, b) => a.d < b.d ? -1 : 1)) {
     const f = map[o.name]; if (!f) continue; const type = o.eur < 0 ? 'buy' : 'sell', eur = Math.abs(o.eur);
     if (own.some(t => t.open === 'saldo' && t.f === f && o.d <= t.d)) { out.old++; continue; }
     const q = navBefore(nav(f), o.d), near = q?.[0] || before(o.d);
-    const i = free.findIndex(t => t.f === f && t.t === type && t.d >= addDays(near, -3) && t.d <= addDays(o.d, 3) && Math.abs(t.n * t.px * (t.fx || 1) - eur) <= eur * .01 + .02), old = i < 0 ? null : free.splice(i, 1)[0];
-    if (old && !old.auto) { out.same++; continue; }
+    const i = free.findIndex(t => t.f === f && t.t === type && t.d >= addDays(near, -3) && t.d <= addDays(o.d, 3) && Math.abs(t.n * t.px * (t.fx || 1) - eur) <= eur * (t.fx && t.fx !== 1 ? .03 : .01) + .02), old = i < 0 ? null : free.splice(i, 1)[0];
+    // Un moviment apuntat a mà pot tenir l'import arrodonit o amb un altre canvi: es queden les participacions i s'hi posa el que s'ha pagat.
+    if (old && !old.auto) { const paid = old.n * old.px * (old.fx || 1); if (!old.fee && Math.abs(paid - eur) > .006) out.fix.push({ ...old, px: +(eur / old.n / (old.fx || 1)).toFixed(6) }); else out.same++; continue; }
     const c = q && fx(f, q[0]); if (!c) { out.wait++; continue; } // encara falta el valor o el canvi
     const n = +(eur / q[1] / c).toFixed(3); if (!(n > 0)) continue;
     let id = `mi-${q[0]}-${f}`; for (let k = 2; ids.has(id); k++) id = `mi-${q[0]}-${f}-${k}`; ids.add(id);

@@ -168,8 +168,8 @@ function fundList(S, open, txs) {
   const closed = Object.keys(S.funds).filter(f => S.funds[f].n <= EPS);
   return `<ul class="list">${open.map(f => { const x = S.funds[f]; return `<li><button class="item" data-fund="${esc(f)}">
     <span class="n">${esc(fund(f).name)}</span><span class="r v">${eur(x.value)}</span>
-    <span class="s">${num(x.px, 4, 2)} ${esc(fund(f).ccy)}${x.dayPct == null ? '' : ` · <span class="${dir(x.dayPct)}">${pct(x.dayPct)} últim dia</span>`}</span><span class="r s ${dir(x.gain)}">${sgn(x.gain)}</span>
-    <span class="s">${stamp(f, x.d)}</span><span class="r s ${dir(x.gain)}">${pct(x.gain / x.cost)}</span></button></li>`; }).join('')}
+    <span class="s">${x.dayPct == null ? 'Encara sense variació' : `Últim dia <span class="${dir(x.day)}">${sgn(x.day)} · ${pct(x.dayPct)}</span>`}</span><span class="r s ${dir(x.gain)}">${sgn(x.gain)}</span>
+    <span class="s">${stamp(f, x.d).split(' · ')[0]}</span><span class="r s ${dir(x.gain)}">${pct(x.gain / x.cost)}</span></button></li>`; }).join('')}
     ${closed.map(f => `<li><button class="item" data-fund="${esc(f)}"><span class="n">${esc(fund(f).name)}</span><span class="r s ${dir(S.funds[f].realized)}">${sgn(S.funds[f].realized)}</span><span class="s">${sold[f] ? 'Posició tancada' : 'Traspassat a un altre fons'}</span>${sold[f] ? `<span class="r s ${dir(S.funds[f].realized)}">${pct(S.funds[f].realized / sold[f])}</span>` : ''}</button></li>`).join('')}</ul>`;
 }
 function txRow(t, single) {
@@ -380,7 +380,7 @@ function txSheet(tx, preFund, like) {
     const o = { id: t.id || uid(), p: F.p.value, f: F.f.value, d: F.d.value, t: type, n, px };
     if (fx !== 1) o.fx = fx; if (fee && type !== 'transfer') o.fee = fee; if (t.open && F.d.value === t.d) o.open = t.open;
     const note = F.note.value.trim(), tags = [...new Set(F.tags.value.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean))]; if (note) o.note = note; if (tags.length) o.tags = tags;
-    if (t.auto) o.auto = true;
+    if (t.auto) o.auto = true; if (t.basis && !isNew && t.n === n && t.f === o.f) o.basis = t.basis;
     if (type === 'transfer') { const tn = parseNum(F.tn.value), tpx = parsePrice(F.tpx.value, prices(F.tf.value).at(-1)?.[1]);
       if (F.tf.value === o.f) return err('Tria un fons de destinació diferent.'); if (!(tn > 0)) return err('Falten les participacions rebudes.');
       o.to = { f: F.tf.value, n: tn, px: tpx > 0 ? tpx : 0 }; }
@@ -511,15 +511,15 @@ async function statementSheet(st) {
     const map = Object.fromEntries($$('[data-n]').map(s => [rows[s.dataset.n][0], s.value]));
     r = { map, ...plan(st, { p: E.p.value, map, txs: db.txs, costs: db.costs, nav: f => cache[f]?.p || [], fx: (f, d) => hasFx(fund(f).ccy) ? fxAt(fund(f).ccy, d) : null }) };
     const put = l => l.reduce((a, t) => a + t.n * t.px * (t.fx || 1), 0), buys = r.add.filter(t => t.t === 'buy'), sells = r.add.filter(t => t.t === 'sell'), line = (n, t) => n ? `<li>${t}</li>` : '', lost = Object.values(map).some(f => f && !cache[f]?.p?.length);
-    const news = r.add.length + r.swap.length + r.costs.length;
-    $('#xr').innerHTML = `<ul class="pts">${news ? '' : '<li><b>No hi ha res de nou:</b> ja ho tens tot apuntat.</li>'}${line(buys.length, `<b>${buys.length === 1 ? '1 compra nova' : `${buys.length} compres noves`}</b>, ${eur(put(buys))}`)}${line(sells.length, `<b>${sells.length === 1 ? '1 venda nova' : `${sells.length} vendes noves`}</b>, ${eur(put(sells))}`)}${line(r.costs.length, `<b>${r.costs.length === 1 ? '1 comissió nova' : `${r.costs.length} comissions noves`}</b>, ${eur(r.costs.reduce((a, c) => a + c.eur, 0))}`)}${line(r.swap.length, `${r.swap.length} aportacions periòdiques es corregeixen amb l'import real`)}${line(settled(db.pend, [...r.add, ...r.swap], pendEur, f => fund(f).ccy).size, 'Les compres en curs que ja s\'han fet es treuen de la llista')}${line(r.same, `${r.same} moviments ja hi eren i no es repeteixen`)}${line(r.old, `${r.old} són d'abans de la posició inicial i ja hi estan comptats`)}${line(r.open.length + r.drop.length, 'La posició inicial aproximada s\'ajusta perquè no compti dues vegades aquestes compres')}</ul>${r.wait ? `<div class="warn" style="margin:10px 0 0">${lost ? 'No s\'han pogut consultar els valors d\'algun fons. Torna-ho a provar amb connexió.' : `${r.wait === 1 ? 'Hi ha 1 operació' : `Hi ha ${r.wait} operacions`} sense el valor publicat. Torna a importar un extracte d'aquí un parell de dies i s'hi afegiran.`}</div>` : ''}`;
+    const news = r.add.length + r.swap.length + r.fix.length + r.costs.length;
+    $('#xr').innerHTML = `<ul class="pts">${news ? '' : '<li><b>No hi ha res de nou:</b> ja ho tens tot apuntat.</li>'}${line(buys.length, `<b>${buys.length === 1 ? '1 compra nova' : `${buys.length} compres noves`}</b>, ${eur(put(buys))}`)}${line(sells.length, `<b>${sells.length === 1 ? '1 venda nova' : `${sells.length} vendes noves`}</b>, ${eur(put(sells))}`)}${line(r.costs.length, `<b>${r.costs.length === 1 ? '1 comissió nova' : `${r.costs.length} comissions noves`}</b>, ${eur(r.costs.reduce((a, c) => a + c.eur, 0))}`)}${line(r.swap.length, `${r.swap.length} aportacions periòdiques es corregeixen amb l'import real`)}${line(r.fix.length, `${r.fix.length === 1 ? '1 moviment es posa' : `${r.fix.length} moviments es posen`} amb l'import exacte que vas pagar`)}${line(settled(db.pend, [...r.add, ...r.swap], pendEur, f => fund(f).ccy).size, 'Les compres en curs que ja s\'han fet es treuen de la llista')}${line(r.same, `${r.same} moviments ja hi eren i no es repeteixen`)}${line(r.old, `${r.old} són d'abans de la posició inicial i ja hi estan comptats`)}${line(r.open.length + r.drop.length, 'La posició inicial aproximada s\'ajusta perquè no compti dues vegades aquestes compres')}</ul>${r.wait ? `<div class="warn" style="margin:10px 0 0">${lost ? 'No s\'han pogut consultar els valors d\'algun fons. Torna-ho a provar amb connexió.' : `${r.wait === 1 ? 'Hi ha 1 operació' : `Hi ha ${r.wait} operacions`} sense el valor publicat. Torna a importar un extracte d'aquí un parell de dies i s'hi afegiran.`}</div>` : ''}`;
     $('#xg').disabled = !news && !r.open.length && !r.drop.length;
   };
   $('#xf').onchange = calc; calc();
   $('#xf').onsubmit = e => {
-    e.preventDefault(); const ids = new Set([...r.add, ...r.swap, ...r.open].map(t => t.id)), gone = new Set(r.drop), old = db.txs, oldPend = db.pend, oldCosts = new Set(r.costs.map(c => c.id));
+    e.preventDefault(); const ids = new Set([...r.add, ...r.swap, ...r.fix, ...r.open].map(t => t.id)), gone = new Set(r.drop), old = db.txs, oldPend = db.pend, oldCosts = new Set(r.costs.map(c => c.id));
     for (const [n, f] of Object.entries(r.map)) if (f && matchFund(n, db.funds) !== f) { for (const x of Object.values(db.funds)) if (x.alias) x.alias = x.alias.filter(a => a !== n); (db.funds[f].alias ??= []).push(n); }
-    const next = [...db.txs.filter(t => !ids.has(t.id) && !gone.has(t.id)), ...r.add, ...r.swap, ...r.open], n = r.add.length + r.costs.length;
+    const next = [...db.txs.filter(t => !ids.has(t.id) && !gone.has(t.id)), ...r.add, ...r.swap, ...r.fix, ...r.open], n = r.add.length + r.costs.length;
     db.txs = next; db.costs = [...db.costs, ...r.costs]; settle([...r.add, ...r.swap]); db.ui.port = E.p.value; go('inv');
     changed(n === 1 ? '1 registre apuntat' : `${n} registres apuntats`, () => { db.txs = [...db.txs.filter(t => !ids.has(t.id)), ...old.filter(t => ids.has(t.id) || gone.has(t.id))]; db.costs = db.costs.filter(c => !oldCosts.has(c.id)); db.pend = [...db.pend, ...oldPend.filter(o => !db.pend.some(x => x.id === o.id))]; save(); render(); });
   };
@@ -599,7 +599,7 @@ function restoreFile() {
   const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json';
   i.onchange = async () => { try { const o = JSON.parse(await i.files[0].text());
     if (o.combina) { const n = combine(o, true);
-      show(o.txs.length ? 'Afegeix els moviments' : 'Afegeix-ho a l\'app', `<p>${!o.txs.length ? `S'hi afegirà: ${n.own.map(esc).join(', ')}` : n.add ? `S'hi afegiran <b>${n.add}</b> moviments${n.rep ? ` i se'n substituiran ${n.rep}` : ''}` : `Els ${n.rep} moviments ja hi són i es posaran al dia`}${n.costs ? `, i ${n.costs} comissions del compte` : ''}. La resta de les teves dades no canvia.</p>${n.old ? `<div class="warn">En aquestes carteres ja hi ha ${n.old} moviments més. Si són compres que també surten al fitxer, quedaran duplicades: revisa-ho abans.</div>` : ''}<div class="acts"><button class="btn" data-close>Cancel·la</button><button class="btn p" id="ro">Afegeix-los</button></div>`);
+      show(o.txs.length ? 'Afegeix els moviments' : 'Afegeix-ho a l\'app', `<p>${!o.txs.length ? `S'hi afegirà: ${n.own.map(esc).join(', ')}` : n.add ? `S'hi afegiran <b>${n.add}</b> moviments${n.rep ? ` i se'n substituiran ${n.rep}` : ''}` : `Els ${n.rep} moviments ja hi són i es posaran al dia`}${n.costs ? `, i ${n.costs} comissions del compte` : ''}. La resta de les teves dades no canvia.</p>${n.old && n.add ? `<div class="warn">En aquestes carteres ja hi ha ${n.old} moviments més. Si són compres que també surten al fitxer, quedaran duplicades: revisa-ho abans.</div>` : ''}<div class="acts"><button class="btn" data-close>Cancel·la</button><button class="btn p" id="ro">Afegeix-los</button></div>`);
       $('#ro').onclick = () => { combine(o); close(); render(); toast('Afegit'); update(true); }; return; }
     const go = () => { restore(o); close(); render(); toast('Còpia carregada'); update(true); };
     const own = db.accounts.length + db.loans.length + db.goals.length; if (!db.txs.length && !own) return go();

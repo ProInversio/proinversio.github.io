@@ -1,24 +1,21 @@
 // Gràfic de línies en SVG amb lectura en passar-hi el dit o el ratolí.
 import { esc } from './format.js';
 import { openBig } from './big.js';
+import { ticks, scale } from './scale.js';
 let serial = 0;
-function ticks(lo, hi, n = 4) {
-  const raw = (hi - lo) / n || 1, m = 10 ** Math.floor(Math.log10(raw)), s = [1, 2, 2.5, 5, 10].map(k => k * m).find(k => k >= raw);
-  const out = []; for (let v = Math.ceil(lo / s - 1e-9) * s; v <= hi + s * 1e-6; v += s) out.push(Math.abs(v) < s * 1e-6 ? 0 : v); return out;
-}
 /** full: { w, h, t0, t1, at } si és el gràfic a pantalla completa, amb la mida, les dates que es veuen i com es llegeix el dit.
  * lines: [{name,color,key,area,dash}], pts: [{d, …}], fmtAxis, fmtTip(pt) -> html, marks: [d], flags: [d], ref:{v,label} */
 export function lineChart(el, o, full) {
-  const { pts, lines, axis, tip, zero, marks = [], flags = [], dot = 4, ref, label, bounds } = o;
-  const W = full ? full.w : Math.max(280, el.clientWidth), H = full ? full.h : W > 600 ? 270 : 215, R = 52, B = 24, T = 14, L = 2;
+  const { pts, axis, tip, zero, marks = [], flags = [], dot = 4, label, bounds } = o;
+  const W = full ? full.w : Math.max(280, el.clientWidth), H = full ? full.h : W > 600 ? 270 : 215, B = 24, T = 14, L = 2;
   if (pts.length < 2) { el.innerHTML = '<p class="note">Encara no hi ha prou dies per dibuixar el gràfic en aquest període.</p>'; return; }
-  const vals = pts.flatMap(p => lines.map(l => p[l.key])); if (zero) vals.push(0); if (ref) vals.push(ref.v);
-  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo || Math.abs(hi) || 1) * .07; lo -= pad; hi += pad; if (bounds) [lo, hi] = bounds;
+  const { lo, hi, shown: lines, ref } = scale(pts, o.lines, { zero, ref: o.ref, bounds }), tk = ticks(lo, hi, full ? Math.max(3, Math.round(H / 70)) : 4), step = tk.length > 1 ? +(tk[1] - tk[0]).toPrecision(6) : 1, names = tk.map(v => axis(v, step));
+  const R = Math.max(52, Math.max(0, ...names.map(n => n.length)) * 7.2 + 12), floor = zero && lo <= 0 && hi >= 0;
   const t0 = full ? full.t0 : Date.parse(pts[0].d), t1 = full ? full.t1 : Date.parse(pts.at(-1).d), x0 = Math.min(L, L + (Date.parse(pts[0].d) - t0) / (t1 - t0) * (W - R - L));
   const X = d => L + (Date.parse(d) - t0) / (t1 - t0) * (W - R - L), Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
   const path = k => pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.d).toFixed(1)} ${Y(p[k]).toFixed(1)}`).join('');
   let s = '';
-  for (const v of ticks(lo, hi, full ? Math.max(3, Math.round(H / 70)) : 4)) s += `<path d="M${L} ${Y(v)}H${W - R}" stroke="var(--${zero && v === 0 ? 'ink2' : 'grid'})" stroke-width="1"/><text x="${W - R + 8}" y="${Y(v) + 4}">${esc(axis(v))}</text>`;
+  tk.forEach((v, i) => { s += `<path d="M${L} ${Y(v)}H${W - R}" stroke="var(--${zero && v === 0 ? 'ink2' : 'grid'})" stroke-width="1"/><text x="${W - R + 8}" y="${Y(v) + 4}">${esc(names[i])}</text>`; });
   const span = (t1 - t0) / 864e5, n = full ? Math.max(3, Math.round(W / 130)) : W > 600 ? 6 : 3;
   for (let i = 0; i < n; i++) {
     const d = new Date(t0 + (t1 - t0) * (i + .5) / n);
@@ -27,7 +24,7 @@ export function lineChart(el, o, full) {
   }
   const clip = full && 'cl' + ++serial; if (clip) s += `<clipPath id="${clip}"><rect x="0" y="0" width="${W - R + 3}" height="${H}"/></clipPath><g clip-path="url(#${clip})">`;
   for (const l of lines) {
-    if (l.area) { const base = zero ? Y(0) : H - B; s += `<path d="${path(l.key)}L${X(pts.at(-1).d)} ${base}L${x0} ${base}Z" fill="${l.color}" fill-opacity=".1" stroke="none"/>`; }
+    if (l.area) { const base = floor ? Y(0) : H - B; s += `<path d="${path(l.key)}L${X(pts.at(-1).d)} ${base}L${x0} ${base}Z" fill="${l.color}" fill-opacity=".1" stroke="none"/>`; }
   }
   // Capes apilades: es pinta primer la més alta i les altres a sobre, amb una ratlla del fons que les separa.
   for (const l of [...lines].reverse()) if (l.solid) s += `<path d="${path(l.key)}L${X(pts.at(-1).d)} ${Y(0)}L${x0} ${Y(0)}Z" fill="${l.color}" stroke="var(--card)" stroke-width="1.5"/>`;
@@ -58,5 +55,5 @@ export function lineChart(el, o, full) {
   };
   svg.onpointermove = move; svg.onpointerdown = move; svg.onpointerleave = hide; svg.onblur = hide;
   svg.onkeydown = e => { const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (k) { e.preventDefault(); show(cur + k); } };
-  return { hide, where: () => box.hidden ? null : (X(pts[cur].d) - L) / (W - R - L) };
+  return { hide, off: o.lines.filter(l => !lines.includes(l)).map(l => l.key), where: () => box.hidden ? null : (X(pts[cur].d) - L) / (W - R - L) };
 }

@@ -4,6 +4,8 @@ const made = {}, kept = (T, o) => made[T.name + JSON.stringify(o)] ??= new T('ca
 const nf = o => v => kept(Intl.NumberFormat, { useGrouping: 'always', ...o }).format(v);
 export const money = (v, c = 'EUR') => nf({ style: 'currency', currency: c })(v);
 export const eur0 = nf({ maximumFractionDigits: 0 });
+/** Un número de l'eix, amb els decimals que calguin perquè dues ratlles no portin el mateix. */
+export const axisNum = (v, step = 1) => { let d = 0; while (d < 4 && Math.abs(step * 10 ** d - Math.round(step * 10 ** d)) > 1e-6) d++; return num(v, d, d); };
 export const num = (v, max = 4, min = 0) => nf({ maximumFractionDigits: max, minimumFractionDigits: min })(v);
 export const signed = v => (v > 0 ? '+' : '') + money(v);
 export const pct = v => v == null || !isFinite(v) ? '–' : nf({ style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' })(v);

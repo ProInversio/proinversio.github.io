@@ -4,7 +4,7 @@ import { db, cache, uid, save, loadCpi, loadInfo, loadHousing, terOf, HOUSE, GUE
 import { fund, prices, fxAt, summary, history, backdate, costsOf, guessed, atMarket, since } from './calc.js';
 import * as T from './tools.js';
 import { lineChart } from './chart.js';
-import { esc, money, eur0, num, pct, date, dir, theDay, ofDay } from './format.js';
+import { axisNum, esc, money, eur0, num, pct, date, dir, theDay, ofDay } from './format.js';
 import { accountSheet, startAccount, leaveAccount, cameFrom, advanceForm, loanFile } from './comptes.js';
 import { monthClose, milestones, weights, currencies } from './extres.js';
 import { goalDates, netFuture, liveOff } from './futur.js';
@@ -13,7 +13,7 @@ import { taxSummary, sellToday, losses } from './renda.js';
 import { heatmap, movers, allAtOnce, tracking, income, feeByFund } from './mapa.js';
 import { $, $$, sheet, view, today, colorOf, col, eur, sgn, qty, RANGES, TYPE, mine, cut, pensions, toast, erasing, on, seg, legend, say, show, close, changed, term, WORDS, sinceNote } from './ui.js';
 
-export const share = (v, d = 1) => `${num(v * 100, d, d)} %`, axis = v => db.ui.hide ? '••' : eur0(v);
+export const share = (v, d = 1) => `${num(v * 100, d, d)} %`, axis = (v, step) => db.ui.hide ? '••' : axisNum(v, step);
 const v2 = n => n == null || n === '' ? '' : String(+(+n).toFixed(4)).replace('.', ',');
 export const data = () => { const txs = mine(), S = summary(txs, today()), h = history(backdate(txs, today()), today()); return { txs, S, h, est: txs.some(guessed), idx: T.growth(history(backdate(atMarket(txs), today()), today())), ids: Object.keys(S.funds).filter(f => S.funds[f].n > EPS).sort((a, b) => S.funds[b].value - S.funds[a].value) }; };
 export const EST = '<p class="note"><b>Estimació:</b> com si haguessis tingut l\'últim any les participacions d\'ara. Amb les compres reals sortirà l\'evolució de debò.</p>';
@@ -56,7 +56,7 @@ function falls() {
   const { idx, est } = data(), { worst: w, curve, now } = T.drawdown(idx);
   show('Caigudes', `${w.from ? `<p class="mid down">${pct(w.dd)}</p><p style="margin:0">La ${term('dd', 'caiguda màxima')} va ser ${ofDay(w.from)} al ${date(w.low)}: ${num(w.fall)} dies baixant. ${w.back ? `Va trigar ${num(w.rec)} dies més a recuperar-se.` : 'Encara no s\'ha recuperat.'}</p>` : '<p>De moment no hi ha hagut cap caiguda.</p>'}
     <p class="note">Ara ets ${now > -.0005 ? 'al màxim' : `un ${pct(-now).replace('+', '')} per sota del màxim`}. No es compten com a caiguda els diners que retires.</p>${est ? EST : ''}<div class="chart" id="tc"></div>`);
-  lineChart($('#tc'), { pts: curve, zero: true, axis: v => `${num(v * 100, 0)} %`, label: 'Distància fins a l\'últim màxim', lines: [{ key: 'dd', color: 'var(--f8)', area: true }], tip: p => `<b>${pct(p.dd)}</b><br>${date(p.d)}` });
+  lineChart($('#tc'), { pts: curve, zero: true, axis: (v, step) => `${axisNum(v * 100, +(step * 100).toPrecision(6))} %`, label: 'Distància fins a l\'últim màxim', lines: [{ key: 'dd', color: 'var(--f8)', area: true }], tip: p => `<b>${pct(p.dd)}</b><br>${date(p.d)}` });
 }
 function risk() {
   const { ids, idx, est } = data(), rows = ids.map(f => [f, T.volatility(cache[f]?.p || [], today())]).sort((a, b) => (b[1] || 0) - (a[1] || 0)), t = T.volatility(idx, today()), max = Math.max(...rows.map(r => r[1] || 0), .01);
@@ -72,7 +72,7 @@ function compare() {
     $$('[data-cr]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cr === cmpR));
     const from = addDays(today(), -Math.min(RANGES[cmpR], 40000)), list = cmp.map(f => cache[f].p), pts = cmp.length ? T.rebase(list, from < '2000' ? '2000-01-01' : from) : [];
     $('#cl').innerHTML = legend(cmp.map(f => [fund(f).name, colorOf(f)]));
-    lineChart($('#tc'), { pts, axis: v => num(v, 0), label: 'Fons comparats des de 100', lines: cmp.map((f, i) => ({ key: 's' + i, name: fund(f).name, color: colorOf(f) })), tip: p => cmp.map((f, i) => `<span class="tl"><i style="background:${colorOf(f)}"></i>${num(p['s' + i], 1, 1)}</span>`).join('') + date(p.d) });
+    lineChart($('#tc'), { pts, axis: axisNum, label: 'Fons comparats des de 100', lines: cmp.map((f, i) => ({ key: 's' + i, name: fund(f).name, color: colorOf(f) })), tip: p => cmp.map((f, i) => `<span class="tl"><i style="background:${colorOf(f)}"></i>${num(p['s' + i], 1, 1)}</span>`).join('') + date(p.d) });
     $('#ct').innerHTML = pts.length > 1 ? kv(cmp.map((f, i) => { const v = pts.at(-1)['s' + i] / 100 - 1; return [esc(fund(f).name), pct(v), '', dir(v)]; })) + `<p class="note">Des ${ofDay(pts[0].d)}, cada fons en la seva divisa.</p>` : '';
   };
   $$('[data-cr]').forEach(b => b.onclick = () => { cmpR = b.dataset.cr; draw(); });

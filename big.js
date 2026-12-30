@@ -13,6 +13,7 @@ function paint() {
   const el = box.querySelector('.plot'), [lo, hi] = all(), P = opts.pts, whole = to - from >= hi - lo - 1;
   let i = P.findIndex(p => ms(p.d) >= from), j = P.findLastIndex(p => ms(p.d) <= to); i = Math.max(0, ms(P[i].d) > from ? i - 1 : i); j = Math.min(P.length - 1, ms(P[j].d) < to ? j + 1 : j);
   api = draw(el, { ...opts, pts: P.slice(i, j + 1) }, { w: el.clientWidth, h: el.clientHeight, t0: from, t1: to, at });
+  const shown = opts.lines.filter(l => l.name); box.querySelectorAll('.legend span').forEach((x, k) => { x.hidden = !!api?.off?.includes(shown[k]?.key); });
   const day = t => date(new Date(t).toISOString().slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' });
   box.querySelector('.when').textContent = `${day(from)} – ${day(to)}`;
   for (const [k, off] of [['in', to - from <= min + 1], ['out', whole], ['left', from <= lo], ['right', to >= hi], ['all', whole]]) box.querySelector(`[data-z=${k}]`).disabled = off;

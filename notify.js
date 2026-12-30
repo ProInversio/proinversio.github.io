@@ -1,17 +1,19 @@
 // Text dels avisos i alertes. El fan servir el service worker i l'app.
 import { db, cache, mirrorGet, mirrorPut } from './store.js';
-import { summary, gained, fund, importDue } from './calc.js';
+import { summary, gained, fund, importDue, dayFall, fallLimits } from './calc.js';
 import { alerts, payments } from './tools.js';
-import { addDays } from './core.js';
+import { addDays, iso } from './core.js';
 import { money, signed, pct, date, num, theDay, ofDay } from './format.js';
 
 /** Alertes noves des de l'última comprovació (de l'app o de l'avís). */
-export async function newAlerts() {
-  const seen = await mirrorGet('seen') || {}, { out, next } = alerts(db.funds, cache, seen, { max: db.ui.moves !== false });
+export async function newAlerts(day = iso(new Date())) {
+  const lim = fallLimits(), seen = await mirrorGet('seen') || {}, { out, next } = alerts(db.funds, cache, seen, { max: db.ui.moves !== false, fall: lim.f }), all = [];
+  // La primera vegada només es pren nota del dia: no s'avisa de caigudes passades.
+  if (!(lim.p > 0)) delete next['=all']; else if (!seen['=all']) next['=all'] = day; else { const x = dayFall(db.txs, day, lim.p, seen['=all']); if (x) { next['=all'] = x.d; all.push(`Les teves inversions van caure un ${pct(-x.v).replace('+', '')} ${theDay(x.d)}${db.ui.hide ? '' : ` (${signed(x.gain)})`}`); } }
   await mirrorPut('seen', next);
-  return out.map(a => { const n = fund(a.id).name, c = fund(a.id).ccy;
+  return all.concat(out.map(a => { const n = fund(a.id).name, c = fund(a.id).ccy;
     return a.k === 'above' ? `${n} ha passat de ${num(a.lim)} ${c}: ara val ${num(a.v)}` : a.k === 'below' ? `${n} ha baixat de ${num(a.lim)} ${c}: ara val ${num(a.v)}`
-      : a.k === 'drop' ? `${n} ha caigut un ${pct(-a.v).replace('+', '')}` : `${n} és al valor més alt des ${ofDay(a.since)}`; });
+      : a.k === 'drop' ? `${n} va caure un ${pct(-a.v).replace('+', '')} ${theDay(a.d)}` : `${n} és al valor més alt des ${ofDay(a.since)}`; }));
 }
 export function reminders(day) {
   // El cap de setmana no hi ha avís diari: el que hi tocava es recorda dilluns.
@@ -41,6 +43,6 @@ export async function compose(day) {
   if (freq.includes('m') && day.endsWith('-01')) period('Últim mes', addDays(addDays(day, -1).slice(0, 8) + '01', -1));
   if (freq.includes('w') && wd === 1) period('Última setmana', addDays(day, -7));
   const late = wd === 1 && importDue(day); if (late) lines.push(`Fa ${late} dies que no hi ha cap compra nova. Si n'has fet, importa l'extracte.`);
-  lines.unshift(...dues(day).map(x => x + '.'), ...maturities(day).map(x => x + '.'), ...reminders(day).map(x => x + '.'), ...(await newAlerts()).map(x => x + '.'));
+  lines.unshift(...dues(day).map(x => x + '.'), ...maturities(day).map(x => x + '.'), ...reminders(day).map(x => x + '.'), ...(await newAlerts(day)).map(x => x + '.'));
   return { title, body: lines.join('\n') || 'Obre l\'app per veure el balanç d\'avui.' };
 }

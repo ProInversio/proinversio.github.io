@@ -89,6 +89,15 @@ export function gained(txs, from, day) {
   const a = h.filter(p => p.d <= from).at(-1), b = h.at(-1); return { gain: b.gain - (a?.gain || 0), base: (a?.value || 0) + h.filter(p => p.d > (a?.d || '')).reduce((s, p) => s + Math.max(0, p.flow), 0) };
 }
 /** Dies des de l'última compra, si ja toca importar l'extracte: només a qui compra sovint i no té res en curs. */
+/** El dia més recent, després de `told`, en què totes les inversions juntes van caure `lim` % o més.
+ * Es miren els últims dies sencers, perquè cada fons publica el preu quan vol i un dia es pot acabar de completar tard. */
+export function dayFall(txs, day, lim, told) {
+  const h = history(txs, day);
+  for (let i = h.length - 1; i > 0 && h[i].d > told && h[i].d >= addDays(day, -10); i--) { const g = h[i].gain - h[i - 1].gain, base = h[i - 1].value + Math.max(0, h[i].flow); if (base > 0 && g / base <= -lim / 100 + 1e-9) return { d: h[i].d, gain: g, v: g / base }; }
+  return null;
+}
+/** Els percentatges de caiguda triats: `p`, tot plegat; `f`, cada fons. Un 0 vol dir sense avís. */
+export const fallLimits = () => db.ui.fall || { p: 0, f: db.ui.moves === false ? 0 : 3 };
 export function importDue(day) {
   const P = new Set(db.ports.filter(p => !p.pension).map(p => p.id)), l = db.txs.filter(t => P.has(t.p) && t.t === 'buy' && !t.open && !t.auto).map(t => t.d).sort(), last = l.at(-1); if (!last || db.pend.length) return 0;
   const n = Math.round((Date.parse(day) - Date.parse(last)) / 864e5), months = new Set(l.filter(d => d > addDays(last, -150)).map(d => d.slice(0, 7))); return months.size >= 3 && n > 35 && n < 200 ? n : 0;

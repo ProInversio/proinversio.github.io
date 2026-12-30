@@ -1,6 +1,6 @@
 import { replay, xirr, at, addDays, parseNum, parseEur, parsePrice, parseImport, sortTx, versus, rebalance, due, isCrypto, guessRegion, REGIONS, EPS } from './core.js';
 import { db, cache, save, uid, backup, restore, combine, MIRROR, refresh, search, INDEXES, indexKey, indexName, terOf, inUse, hooks, needsBackup, HOUSE, GUEST } from './store.js';
-import { fund, reset, prices, fxAt, hasFx, summary, history, backdate, guessed, atMarket, since, dealGain, importDue } from './calc.js';
+import { fallLimits, fund, reset, prices, fxAt, hasFx, summary, history, backdate, guessed, atMarket, since, dealGain, importDue } from './calc.js';
 import { pushState, enablePush, disablePush, testPush } from './push.js';
 import { sync, join, newCode, validCode } from './sync.js';
 import { lineChart } from './chart.js';
@@ -51,7 +51,7 @@ function draw() {
   $('#title').textContent = PAGES[P]; $$('#bar [data-go]').forEach(b => b.dataset.go === P ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('#refresh').classList.toggle('spin', view.busy); $('#hide').setAttribute('aria-pressed', db.ui.hide);
   main.className = P === 'inv' ? '' : 'duo'; $('#ports').setAttribute('aria-label', P === 'acc' ? 'Comptes' : 'Carteres');
-  if (P === 'acc') renderAccounts(); else if (P === 'tools') main.innerHTML = toolList(); else if (P === 'home') renderHome(); else if (db.ui.port === 'watch') renderWatch(); else renderInv();
+  if (P === 'acc') renderAccounts(); else if (P === 'tools') main.innerHTML = toolList(view.area); else if (P === 'home') renderHome(); else if (db.ui.port === 'watch') renderWatch(); else renderInv();
   if (GUEST && db.ports.length) main.insertAdjacentHTML('afterbegin', guestBar());
 }
 const deposits = () => dueDeposits(today()).map(a => `<div class="warn row"><span><b>${esc(a.name)}</b> ${a.ended ? `va vèncer ${theDay(a.ended, { day: 'numeric', month: 'long' })} i ja no creix` : a.end === today() ? 'venç avui' : `venç ${theDay(a.end, { day: 'numeric', month: 'long' })}`}.</span><button class="btn" data-account="${esc(a.id)}">Obre'l</button></div>`).join('');
@@ -311,7 +311,7 @@ function fundSheet(id) {
     <p class="note" id="fchg" aria-live="polite" style="font-size:16px"></p><div class="chart" id="fchart"></div><div id="frange" style="margin:10px 0 14px"></div>
     ${txs.length ? `<h2>Moviments</h2><ul class="list">${sortTx(txs).reverse().map(t => txRow(t, true)).join('')}</ul>` : ''}
     <details ${f.above || f.below ? 'open' : ''}><summary>Alerta de preu</summary><form id="al"><div class="two"><label>Si puja fins a (${esc(f.ccy)})<input name="a" inputmode="decimal" autocomplete="off" value="${plainNum(f.above)}"></label><label>Si baixa fins a (${esc(f.ccy)})<input name="b" inputmode="decimal" autocomplete="off" value="${plainNum(f.below)}"></label></div>
-      <p class="note">Es comprova amb cada avís i en obrir l'app. Per rebre-la al mòbil has de tenir els avisos activats a Configuració.</p><div class="acts"><button class="btn">Desa l'alerta</button></div></form></details>
+      <p class="note">És el preu d'una participació. Per a un percentatge de caiguda, ves a Configuració → Avisos. Es comprova amb cada avís i en obrir l'app. Per rebre-la al mòbil has de tenir els avisos activats a Configuració.</p><div class="acts"><button class="btn">Desa l'alerta</button></div></form></details>
     <div class="acts"><button class="btn" id="wt">${f.watch ? 'Deixa de seguir' : 'Segueix'}</button><button class="btn p" data-addfor="${esc(id)}">Afegeix moviment</button><button class="btn" data-editfund="${esc(id)}">Edita el fons</button></div>`);
   const draw = () => {
     $('#frange').innerHTML = seg(Object.keys(RANGES).map(k => [k, k]), r, 'fr', 'Període');
@@ -594,14 +594,16 @@ function saveCopy() {
 async function pushPanel() {
   const box = $('#pu'), s = await pushState(); if (!box) return;
   const hours = [8, 9, 10, 13, 18, 19, 20, 21, 22].map(h => `<option value="${h}" ${h === (s.hour ?? 20) ? 'selected' : ''}>${h}:00</option>`).join('');
-  const F = db.ui.freq || 'd', tick = (k, t) => `<label class="check"><input type="checkbox" name="fq" value="${k}" ${F.includes(k) ? 'checked' : ''}>${t}</label>`;
+  const L = fallLimits(), F = db.ui.freq || 'd', tick = (k, t) => `<label class="check"><input type="checkbox" name="fq" value="${k}" ${F.includes(k) ? 'checked' : ''}>${t}</label>`;
   box.innerHTML = s.no ? `<p class="note">${esc(s.no)}</p>` : `<p class="note">El càlcul es fa al mòbil: els teus imports no surten del dispositiu.</p>
     ${tick('d', 'Cada dia, de dilluns a divendres')}${tick('w', 'Resum de la setmana, els dilluns')}${tick('m', 'Resum del mes, el dia 1')}
-    <label class="check"><input type="checkbox" id="mv" ${db.ui.moves === false ? '' : 'checked'}>Avisa'm de màxims i de caigudes del 3 % o més</label>
+    <label class="check"><input type="checkbox" id="mv" ${db.ui.moves === false ? '' : 'checked'}>Avisa'm quan un fons arribi al seu màxim</label>
+    <h3 class="sp" style="margin-bottom:0">Si cau en un dia</h3><div class="two"><label>Tota la cartera (%)<input id="fp1" inputmode="decimal" autocomplete="off" placeholder="Sense avís" value="${plainNum(L.p || '')}"></label><label>Un fons qualsevol (%)<input id="ff1" inputmode="decimal" autocomplete="off" placeholder="Sense avís" value="${plainNum(L.f || '')}"></label></div>
+    <p class="note">Per exemple, un 2. Compara cada dia amb l'anterior. Els fons publiquen el preu un o dos dies tard, i l'avís arriba llavors.</p>
     <label>Hora<select id="ph">${hours}</select></label><p class="err" role="alert" hidden></p>
     <div class="acts">${s.on ? '<button class="btn d" id="px">Desactiva</button><button class="btn" id="pt">Prova-ho</button>' : ''}<button class="btn p" id="pn">${s.on ? 'Desa els canvis' : 'Activa els avisos'}</button></div>`;
   const run = (id, f, msg) => { const b = $(id, box); if (b) b.onclick = async () => { b.disabled = true; try { await f(); toast(msg); pushPanel(); } catch (e) { const x = $('.err', box); x.hidden = false; x.textContent = e.message; b.disabled = false; } }; };
-  run('#pn', () => { const fq = $$('[name=fq]:checked', box).map(x => x.value).join(''); if (!fq) throw Error('Tria almenys un avís.'); db.ui.moves = $('#mv').checked; return enablePush(+$('#ph').value, fq); }, 'Avisos activats'); run('#px', disablePush, 'Avisos desactivats'); run('#pt', testPush, 'Ara t\'arribarà una notificació');
+  run('#pn', () => { const fq = $$('[name=fq]:checked', box).map(x => x.value).join(''); if (!fq) throw Error('Tria almenys un avís.'); const lim = id => { const t = $(id).value.replace('%', '').trim(), v = t ? parseEur(t) : 0; if (!(v >= 0 && v <= 50)) throw Error('La caiguda ha de ser un percentatge entre 0 i 50.'); return v; }, fall = { p: lim('#fp1'), f: lim('#ff1') }; db.ui.moves = $('#mv').checked; db.ui.fall = fall; save(); return enablePush(+$('#ph').value, fq); }, 'Avisos activats'); run('#px', disablePush, 'Avisos desactivats'); run('#pt', testPush, 'Ara t\'arribarà una notificació');
 }
 function restoreFile() {
   const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json';
@@ -708,7 +710,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (b.type === 'submit' && b.form) return; if (GUEST && forbidden(b)) return toast('Aquesta cartera només es pot mirar');
   if (d.go && sheet.open) close();
-  if (d.tool) openTool(d.tool); else if ('search' in d) openSearch(); else if (d.acc) { view.acc = d.acc; render(); scrollTo(0, 0); } else if (d.bill) billForm(d.bill); else if ('cushion' in d) cushionSheet(); else if ('versus' in d) versusSheet(d.versus); else if (d.hr) { view.hr = d.hr; render(); } else if ('gold' in d) goldSheet(update); else if ('copies' in d) copiesSheet(); else if ('theme' in d) { db.ui.theme = d.theme || undefined; save(); theme(); $$('[data-theme]', sheet).forEach(x => x.setAttribute('aria-pressed', x === b)); render(); } else if (d.editaccount) accountForm(d.editaccount); else if (d.goal) goalForm(d.goal); else if (d.account) d.account[0] === '+' ? accountForm(d.account) : accountSheet(d.account); else if ('cash' in d) cashSheet(); else if (d.editloan) loanForm(d.editloan); else if (d.loan) d.loan === '+' ? loanForm('+') : loanSheet(d.loan); else if (d.cost) costForm(d.cost); else if (d.pend) pendForm(d.pend); else if ('seen' in d) { view.notes = []; render(); }
+  if (d.tool) openTool(d.tool); else if ('search' in d) openSearch(); else if (d.area) { view.area = d.area; render(); scrollTo(0, 0); $(`[data-area="${d.area}"]`)?.focus({ preventScroll: true }); } else if (d.acc) { view.acc = d.acc; render(); scrollTo(0, 0); } else if (d.bill) billForm(d.bill); else if ('cushion' in d) cushionSheet(); else if ('versus' in d) versusSheet(d.versus); else if (d.hr) { view.hr = d.hr; render(); } else if ('gold' in d) goldSheet(update); else if ('copies' in d) copiesSheet(); else if ('theme' in d) { db.ui.theme = d.theme || undefined; save(); theme(); $$('[data-theme]', sheet).forEach(x => x.setAttribute('aria-pressed', x === b)); render(); } else if (d.editaccount) accountForm(d.editaccount); else if (d.goal) goalForm(d.goal); else if (d.account) d.account[0] === '+' ? accountForm(d.account) : accountSheet(d.account); else if ('cash' in d) cashSheet(); else if (d.editloan) loanForm(d.editloan); else if (d.loan) d.loan === '+' ? loanForm('+') : loanSheet(d.loan); else if (d.cost) costForm(d.cost); else if (d.pend) pendForm(d.pend); else if ('seen' in d) { view.notes = []; render(); }
   else if (d.go) { if (d.port) db.ui.port = d.port; save(); go(d.go, d.sec); }
   else if (d.port) { db.ui.port = d.port; save(); render(); }
   else if ('newport' in d) portForm(); else if (d.editport) portForm(d.editport);

@@ -288,7 +288,7 @@ export function holdings(rows) {
 }
 
 /** Alertes de preu i màxims des de l'última revisió. */
-export function alerts(funds, cache, seen, { max = true } = {}) {
+export function alerts(funds, cache, seen, { max = true, fall = 3 } = {}) {
   const out = [], next = { ...seen };
   for (const [id, f] of Object.entries(funds)) {
     const p = cache[id]?.p; if (!p?.length) continue; const last = p.at(-1), since = seen[id]; next[id] = last[0];
@@ -296,8 +296,9 @@ export function alerts(funds, cache, seen, { max = true } = {}) {
     const before = at(p, since)?.[1]; if (!before) continue; const v = last[1];
     if (f.above > 0 && v >= f.above && before < f.above) out.push({ id, k: 'above', v, lim: f.above });
     if (f.below > 0 && v <= f.below && before > f.below) out.push({ id, k: 'below', v, lim: f.below });
+    // La pitjor caiguda d'un dia per l'altre des de l'última comprovació.
+    if (fall > 0) { let worst = null; for (let i = p.length - 1; i > 0 && p[i][0] > since; i--) { const c = p[i][1] / p[i - 1][1] - 1; if (c <= -fall / 100 + 1e-9 && !(worst?.v <= c)) worst = { id, k: 'drop', v: c, d: p[i][0] }; } if (worst) out.push(worst); }
     if (!max) continue;
-    if (v / before <= .97) out.push({ id, k: 'drop', v: v / before - 1 });
     // Els màxims venen en ratxa: com a molt un avís cada 30 dies per fons.
     if (p.length > 250 && !(seen['max:' + id] > addDays(last[0], -30)) && v > Math.max(...p.filter(x => x[0] <= since).map(x => x[1]))) { out.push({ id, k: 'max', v, since: p[0][0] }); next['max:' + id] = last[0]; }
   }

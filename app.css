@@ -128,7 +128,7 @@ body{padding:0 32px 40px 252px}
 #bar [aria-current]{background:var(--soft)}
 #bar .plus{order:-1;width:100%;height:52px;border-radius:14px;justify-self:stretch;margin-bottom:10px;font-size:16px;font-weight:600;color:var(--on)}
 #bar .plus:hover{background:var(--accent)}#bar .plus::after{content:"Afegeix"}#bar .plus svg{width:24px;height:24px}
-.duo{columns:2;column-gap:16px}.duo>*{break-inside:avoid}.duo>.hero,.duo>.warn,.duo>.empty{column-span:all}.duo>.card+.card{margin-top:0}.duo>.card{margin-bottom:16px}
+.duo{columns:2;column-gap:16px}.duo>*{break-inside:avoid}.duo>.hero,.duo>.tabs,.duo>.warn,.duo>.empty{column-span:all}.duo>.card+.card{margin-top:0}.duo>.card{margin-bottom:16px}
 dialog{width:min(680px,100%)}
 #toast{bottom:32px;left:calc(50% + 110px)}
 }
@@ -150,3 +150,8 @@ dialog{width:min(680px,100%)}
 .tip .say{display:block;max-width:240px;white-space:normal;font-style:italic}
 body.guest :is(#add,#settings,#bar [data-go=acc],.top [data-search],#nl,[data-addtx],[data-import],[data-editfund],[data-editport],[data-newport],[data-pick],[data-notes],[data-targets],[data-rules]){display:none}
 @media (max-width:999px){body.guest #bar{grid-template-columns:repeat(3,1fr)}}
+
+/* Eines: el títol de cada grup ha de destacar per damunt de la llista. */
+.th{display:flex;align-items:center;gap:12px;padding-bottom:10px;border-bottom:2px solid var(--line)}.th h2{font-size:20px;font-weight:700;letter-spacing:-.015em;line-height:1.2}.th p{margin:2px 0 0;color:var(--ink2);font-size:14px}
+.ti{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:var(--accent);color:var(--on)}.ti svg{width:23px;height:23px}
+.tg{padding-bottom:6px}.tg .item .n{font-weight:450}@media(hover:hover){.tg .item:hover .n{color:var(--accent)}}

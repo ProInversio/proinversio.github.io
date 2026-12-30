@@ -1,7 +1,7 @@
 // Gràfic de línies en SVG amb lectura en passar-hi el dit o el ratolí.
 import { esc } from './format.js';
 import { openBig } from './big.js';
-import { ticks, scale } from './scale.js';
+import { ticks, scale, beside } from './scale.js';
 let serial = 0;
 /** full: { w, h, t0, t1, at } si és el gràfic a pantalla completa, amb la mida, les dates que es veuen i com es llegeix el dit.
  * lines: [{name,color,key,area,dash}], pts: [{d, …}], fmtAxis, fmtTip(pt) -> html, marks: [d], flags: [d], ref:{v,label} */
@@ -43,8 +43,8 @@ export function lineChart(el, o, full) {
     cur = Math.max(0, Math.min(pts.length - 1, i)); if (full) { while (cur < pts.length - 1 && X(pts[cur].d) < L - 1) cur++; while (cur && X(pts[cur].d) > W - R + 1) cur--; } const p = pts[cur], x = X(p.d);
     g.setAttribute('visibility', 'visible'); g.firstChild.setAttribute('transform', `translate(${x} 0)`);
     lines.forEach((l, j) => { const c = g.children[j + 1]; c.setAttribute('cx', x); c.setAttribute('cy', Y(p[l.key])); });
-    box.hidden = false; box.innerHTML = tip(p); const half = box.offsetWidth / 2;
-    box.style.left = Math.max(half, Math.min(W - half, x)) + 'px';
+    box.hidden = false; box.innerHTML = tip(p); box.style.left = '0'; const b = beside(x, lines.map(l => Y(p[l.key])), box.offsetWidth, box.offsetHeight, W, H - B);
+    box.style.left = b.left + 'px'; box.style.top = b.top + 'px';
   };
   const hide = () => { g.setAttribute('visibility', 'hidden'); box.hidden = true; };
   const move = e => {

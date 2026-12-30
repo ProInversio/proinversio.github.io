@@ -18,3 +18,10 @@ export function scale(pts, lines, { zero, ref, bounds } = {}) {
   const least = Math.max(Math.abs(lo), Math.abs(hi)) * 2e-4; if (hi > lo && hi - lo < least) { const m = (lo + hi) / 2; lo = m - least / 2; hi = m + least / 2; }
   const pad = (hi - lo || Math.abs(hi) || 1) * .07; return { lo: lo - pad, hi: hi + pad, shown, ref };
 }
+/** On va la caixa amb les dades (w × h) perquè no tapi el punt: al costat; si no hi cap, a dalt o a baix, lluny dels punts `ys`. */
+export function beside(x, ys, w, h, W, H, gap = 14) {
+  if (x + gap + w <= W) return { left: x + gap, top: 0 };
+  if (x - gap - w >= 0) return { left: x - gap - w, top: 0 };
+  const left = Math.max(0, Math.min(W - w, x - w / 2)), up = Math.min(...ys), down = Math.max(...ys);
+  return { left, top: up - gap >= h || up >= H - down ? Math.min(0, up - gap - h) : Math.max(down + gap, H - h) };
+}

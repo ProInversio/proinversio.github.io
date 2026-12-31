@@ -1,5 +1,5 @@
-import { replay, xirr, at, addDays, parseNum, parseEur, parsePrice, parseImport, sortTx, versus, rebalance, due, isCrypto, guessRegion, REGIONS, EPS } from './core.js';
-import { db, cache, save, uid, backup, restore, combine, MIRROR, refresh, search, INDEXES, indexKey, indexName, terOf, inUse, hooks, needsBackup, HOUSE, GUEST } from './store.js';
+import { paidDeal, replay, xirr, at, addDays, parseNum, parseEur, parsePrice, parseImport, sortTx, versus, rebalance, due, isCrypto, guessRegion, REGIONS, EPS } from './core.js';
+import { db, cache, save, uid, backup, restore, combine, MIRROR, refresh, loadFx, search, INDEXES, indexKey, indexName, terOf, inUse, hooks, needsBackup, HOUSE, GUEST } from './store.js';
 import { fallLimits, fund, reset, prices, fxAt, hasFx, summary, history, backdate, guessed, atMarket, since, dealGain, importDue } from './calc.js';
 import { pushState, enablePush, disablePush, testPush } from './push.js';
 import { sync, join, newCode, validCode } from './sync.js';
@@ -182,9 +182,9 @@ function fundList(S, open, txs) {
 }
 function txRow(t, single) {
   if (view.pick && !single) return `<li><label class="check" style="margin:0;min-height:60px"><input type="checkbox" data-pk="${esc(t.id)}" ${view.pick.has(t.id) ? 'checked' : ''}><span class="item" style="padding:9px 0"><span class="n">${esc(fund(t.f).name)}</span><span class="r v">${eur(t.n * t.px * (t.fx || 1))}</span><span class="s wide">${TYPE[t.t]} · ${date(t.d)}${(t.tags || []).map(x => ` #${esc(x)}`).join('')}</span></span></label></li>`;
-  const f = fund(t.f), paid = t.n * t.px * (t.fx || 1), { gain: g, cost } = dealGain(t, today());
+  const f = fund(t.f), paid = t.n * t.px * (t.fx || 1) + (t.paid ? (t.t === 'sell' ? -1 : 1) * (t.fee || 0) : 0), { gain: g, cost } = dealGain(t, today());
   return `<li><button class="item" data-tx="${esc(t.id)}"><span class="n">${single ? '' : esc(f.name) + (t.to ? ' → ' + esc(fund(t.to.f).name) : '')}${single ? TYPE[t.t] : ''}</span><span class="r v">${eur(paid)}</span>
-    <span class="s">${single ? '' : TYPE[t.t] + ' · '}${t.open ? 'Posició inicial' + (guessed(t) ? '' : ' del ' + date(t.d)) : date(t.d)} · ${qty(t.n)} × ${num(t.px, 4, 2)} ${esc(f.ccy)}</span>
+    <span class="s">${single ? '' : TYPE[t.t] + ' · '}${t.open ? 'Posició inicial' + (guessed(t) ? '' : ' del ' + date(t.d)) : date(t.d)} · ${t.paid ? `${qty(t.n)} per ${num(t.paid.tot, 2)} ${esc(t.paid.ccy)}` : `${qty(t.n)} × ${num(t.px, 4, 2)} ${esc(f.ccy)}`}</span>
     <span class="r s ${dir(g)}">${cost ? `${sgn(g)} · ${pct(g / cost)}` : ''}</span>${t.note || t.tags?.length ? `<span class="s wide">${esc(t.note)} ${(t.tags || []).map(x => `<b class="tag">#${esc(x)}</b>`).join(' ')}</span>` : ''}</button></li>`;
 }
 const plainNum = v => v ? String(+(+v).toFixed(4)).replace('.', ',') : '';
@@ -339,6 +339,7 @@ function watchNew() { fundForm(null, id => { db.funds[id].watch = true; db.ui.po
 /** Les compres d'aquesta cartera porten el valor del dia hàbil anterior? */
 const prevDay = id => db.ports.find(p => p.id === id)?.prev !== false;
 const realPort = () => db.ports.some(p => p.id === db.ui.port) ? db.ui.port : db.ports[0]?.id;
+const PAY = [['EUR', 'Euros (EUR)'], ['USD', 'Dòlars (USD)'], ['GBP', 'Lliures (GBP)'], ['CHF', 'Francs suïssos (CHF)']];
 function txSheet(tx, preFund, like) {
   if (!db.ports.length) return portForm();
   const isNew = !tx, t = tx || like || { t: 'buy', d: today(), f: preFund, p: realPort() };
@@ -350,43 +351,74 @@ function txSheet(tx, preFund, like) {
     <label>Cartera<select name="p">${db.ports.map(p => `<option value="${esc(p.id)}" ${p.id === t.p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
     <label><span id="lf">Fons</span><select name="f">${opts(t.f)}<option value="+">Afegeix un fons nou…</option></select></label>
     <label>Data<input type="date" name="d" value="${t.d}" max="${today()}" required></label>
-    <div class="two"><label>Participacions<input class="sec" name="n" inputmode="decimal" autocomplete="off" value="${v(t.n)}" required></label>
-    <label>Preu per participació<input name="px" inputmode="decimal" autocomplete="off" value="${v(t.px)}" required></label>
-    <label>Import total (<span class="cc"></span>)<input class="sec" name="tot" inputmode="decimal" autocomplete="off" value="${t.n ? v((t.n * t.px).toFixed(2)) : v(like?.tot)}"></label>
-    <label class="nt">Comissió (€)<input name="fee" inputmode="decimal" autocomplete="off" value="${v(t.fee || null)}" placeholder="0"></label></div>
+    <label id="pl">Moneda en què vas pagar<select name="pay">${PAY.map(c => `<option value="${c[0]}" ${c[0] === (t.paid?.ccy || 'EUR') ? 'selected' : ''}>${c[1]}</option>`).join('')}</select></label>
+    <div class="two" id="pd"><label><span id="lg"></span><input class="sec" name="gross" inputmode="decimal" autocomplete="off" value="${v(t.paid?.tot)}"></label>
+    <label><span id="le"></span><input class="sec" name="eur" inputmode="decimal" autocomplete="off" value="${t.paid && t.n ? v((t.n * t.px + (t.t === 'sell' ? -1 : 1) * (t.fee || 0)).toFixed(2)) : ''}"></label></div>
+    <div class="two"><label><span id="ln"></span><input class="sec" name="n" inputmode="decimal" autocomplete="off" value="${v(t.n)}" required></label>
+    <label class="ne"><span id="lp"></span><input name="px" inputmode="decimal" autocomplete="off" value="${v(t.px)}" required></label>
+    <label class="ne">Import total (<span class="cc"></span>)<input class="sec" name="tot" inputmode="decimal" autocomplete="off" value="${t.n ? v((t.n * t.px).toFixed(2)) : v(like?.tot)}"></label>
+    <label class="nt">Comissió (<span id="lc"></span>)<input name="fee" inputmode="decimal" autocomplete="off" value="${v(t.paid?.fee || t.fee || null)}" placeholder="0"></label></div>
     <label id="fxl">Canvi: 1 <span class="cc"></span> en euros<input name="fx" inputmode="decimal" autocomplete="off" value="${v(t.fx)}"></label>
+    <p class="note" id="ineur" aria-live="polite" hidden></p>
     <div id="to"><label>Cap al fons<select name="tf">${opts(t.to?.f)}</select></label><div class="two"><label>Participacions rebudes<input class="sec" name="tn" inputmode="decimal" autocomplete="off" value="${v(t.to?.n)}"></label><label>Preu del fons nou<input name="tpx" inputmode="decimal" autocomplete="off" value="${v(t.to?.px)}"></label></div></div>
     <p class="note" id="hint"></p>
     <label>Nota<input name="note" maxlength="300" value="${esc(t.note)}" placeholder="Per què ho has fet?"></label><label>Etiquetes, separades per comes<input name="tags" maxlength="120" autocapitalize="none" value="${esc((t.tags || []).join(', '))}"></label>
     <p class="err" role="alert" hidden></p>
     <div class="acts">${isNew ? '' : '<button type="button" class="btn d" id="del">Esborra</button><button type="button" class="btn" id="cp">Copia</button>'}<button class="btn p">Desa</button></div></form>`);
   const F = $('#tf').elements; let type = t.t, touchedPx = !isNew, touchedFx = !isNew, by = like ? 'tot' : 'n';
+  // Una cripto es pot pagar en una altra moneda: s'escriu què es va pagar i què va costar en euros, i d'aquí surten el preu i el canvi. Es desa en euros.
+  const other = () => type !== 'transfer' && isCrypto(fund(F.f.value)) && fund(F.f.value).ccy === 'EUR' && F.pay.value !== 'EUR', rate = () => hasFx(F.pay.value) ? fxAt(F.pay.value, F.d.value) : 0;
+  const last = () => prices(F.f.value).at(-1)?.[1], mine = { gross: !isNew || !!like?.paid, eur: !isNew, n: !isNew }; let day = null;
+  const deal = () => paidDeal({ sell: type === 'sell', n: parseNum(F.n.value), gross: parseEur(F.gross.value), eur: parseEur(F.eur.value), fee: F.fee.value ? parseEur(F.fee.value) : 0 });
+  const derive = () => {
+    const r = rate(), x = k => parseEur(F[k].value);
+    if (!mine.eur) F.eur.value = x('gross') > 0 && r ? v((x('gross') * r).toFixed(2)) : ''; else if (!mine.gross) F.gross.value = x('eur') > 0 && r ? v((x('eur') / r).toFixed(2)) : '';
+    const net = x('eur') - (F.fee.value ? x('fee') : 0) * x('eur') / x('gross') * (type === 'sell' ? -1 : 1); if (!mine.n) F.n.value = day && net > 0 ? v((net / day).toFixed(8)) : '';
+    const o = deal(), c = F.pay.value; $('#ineur').textContent = o ? `Surt a ${num(o.paid, 2)} ${c} per ${fund(F.f.value).symbol.split('-')[0]}, amb un canvi d'1 ${c} = ${num(o.fx, 4)} €.${mine.eur ? '' : ' Els euros són una estimació amb el canvi d\'aquell dia: posa-hi els teus si els saps.'}${mine.n ? '' : ` La quantitat també és estimada: posa-hi la que vas ${type === 'sell' ? 'vendre' : 'rebre'}.`}` : '';
+  };
   const sync = () => {
     $$('[data-tt]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tt === type));
-    const f = fund(F.f.value); $$('.cc').forEach(e => e.textContent = f.ccy); $('#fxl').hidden = f.ccy === 'EUR';
+    const f = fund(F.f.value); $$('.cc').forEach(e => e.textContent = f.ccy); $('#fxl').hidden = f.ccy === 'EUR'; $('#lc').textContent = other() ? F.pay.value + ', ja inclosa' : '€';
+    const coin = isCrypto(f) && f.symbol.split('-')[0]; $('#pl').hidden = type === 'transfer' || !coin || f.ccy !== 'EUR'; $('#ln').textContent = coin ? `Quantitat (${coin})` : 'Participacions'; $('#lp').textContent = coin ? `Preu d'1 ${coin} (${f.ccy})` : 'Preu per participació';
+    const O = other(), sell = type === 'sell'; $('#pd').hidden = $('#ineur').hidden = !O; $$('.ne').forEach(e => e.hidden = O); F.px.required = !O;
+    $('#lg').textContent = `${sell ? 'Has rebut' : 'Has pagat'} en total (${F.pay.value})`; $('#le').textContent = sell ? 'Que són, en euros' : 'Que eren, en euros'; $('#pl').firstChild.textContent = sell ? 'Moneda en què vas cobrar' : 'Moneda en què vas pagar';
     $('#to').hidden = type !== 'transfer'; $('.nt').hidden = type === 'transfer'; $('#lf').textContent = type === 'transfer' ? 'Des del fons' : 'Fons';
     // Proposa el valor liquidatiu d'aquell dia si el tenim.
     const near = (id, d) => { const p = at(cache[id]?.p || [], d); return p && Date.parse(d) - Date.parse(p[0]) < 6 * 864e5 ? p : null; };
     const prev = type === 'buy' && prevDay(F.p.value) && !isCrypto(f), q = prev ? navBefore(cache[F.f.value]?.p || [], F.d.value) : near(F.f.value, F.d.value);
-    if (!touchedPx) { F.px.value = q ? v(q[1]) : ''; total('px'); }
+    if (!touchedPx) { F.px.value = q ? v(q[1]) : ''; if (!O) total('px'); }
     if (!touchedFx && f.ccy !== 'EUR') F.fx.value = hasFx(f.ccy) ? v(fxAt(f.ccy, F.d.value)) : '';
     $('#hint').textContent = q ? `Valor liquidatiu ${ofDay(q[0])}: ${num(q[1], 4)} ${f.ccy}${prev ? '. És el del dia hàbil anterior, el que aplica MyInvestor.' : ''}` : prev && cache[F.f.value]?.p?.length && F.d.value ? 'El valor del dia hàbil anterior encara no s\'ha publicat. Escriu-lo tu o torna-hi demà.' : '';
-    if (type === 'transfer' && isNew && !F.tpx.dataset.t) { const z = near(F.tf.value, F.d.value); F.tpx.value = z ? v(z[1]) : ''; }
+    day = q?.[1]; if (O) derive(); if (type === 'transfer' && isNew && !F.tpx.dataset.t) { const z = near(F.tf.value, F.d.value); F.tpx.value = z ? v(z[1]) : ''; }
   };
-  const total = who => { const n = parseNum(F.n.value), px = parsePrice(F.px.value, prices(F.f.value).at(-1)?.[1]), s = parseEur(F.tot.value);
+  const total = who => { const n = parseNum(F.n.value), px = parsePrice(F.px.value, last()), s = parseEur(F.tot.value);
     if (who !== 'px') by = who; if (by === 'tot') { if (px > 0 && s > 0) F.n.value = v((s / px).toFixed(isCrypto(fund(F.f.value)) ? 8 : 4)); } else if (n > 0 && px > 0) F.tot.value = v((n * px).toFixed(2)); };
+  const needFx = () => { if (other() && F.d.value) loadFx(F.pay.value, addDays(F.d.value, -10)).then(() => { if ($('#tf')?.elements === F) sync(); }); };
   $$('[data-tt]').forEach(b => b.onclick = () => { type = b.dataset.tt; sync(); });
-  F.n.oninput = () => total('n'); F.px.oninput = () => { touchedPx = true; total('px'); }; F.tot.oninput = () => total('tot'); F.fx.oninput = () => touchedFx = true; F.tpx.oninput = () => F.tpx.dataset.t = 1;
+  F.n.oninput = () => { mine.n = !!F.n.value; if (other()) derive(); else total('n'); }; F.px.oninput = () => { touchedPx = true; total('px'); }; F.tot.oninput = () => total('tot'); F.fx.oninput = () => touchedFx = true;
+  for (const k of ['gross', 'eur']) F[k].oninput = () => { mine[k] = !!F[k].value; derive(); };
+  F.fee.oninput = () => { if (other()) derive(); };
+  let was = other(); F.pay.onchange = () => {
+    const before = was; was = other();
+    if (!was) { const o = deal(); if (o) { F.px.value = v(o.px); F.fee.value = v(o.fee || null); touchedPx = true; by = 'n'; } sync(); if (o) total('n'); return; }
+    if (before) { if (mine.eur) mine.gross = false; F.fee.value = ''; sync(); needFx(); return; }
+    // El que ja hi havia en euros es manté, i es calcula què era en l'altra moneda.
+    const n = parseNum(F.n.value), px = parsePrice(F.px.value, last()), fee = F.fee.value ? parseEur(F.fee.value) : 0;
+    if (n > 0 && px > 0) { F.eur.value = v((n * px + (type === 'sell' ? -1 : 1) * fee).toFixed(2)); mine.eur = mine.n = true; mine.gross = false; }
+    sync(); loadFx(F.pay.value, addDays(F.d.value, -10)).then(() => { if ($('#tf')?.elements !== F || !other()) return; if (fee > 0 && rate()) F.fee.value = v((fee / rate()).toFixed(2)); sync(); });
+  };
+  F.tpx.oninput = () => F.tpx.dataset.t = 1;
   let ccy = fund(t.f || F.f.value).ccy;
-  F.f.onchange = () => { if (F.f.value === '+') return fundForm(null, id => txSheet(null, id)); const c = fund(F.f.value).ccy; if (c !== ccy) { ccy = c; touchedFx = false; } sync(); }; F.d.onchange = sync; F.p.onchange = sync; F.tf.onchange = sync;
+  F.f.onchange = () => { if (F.f.value === '+') return fundForm(null, id => txSheet(null, id)); const c = fund(F.f.value).ccy; if (c !== ccy) { ccy = c; touchedFx = false; } was = other(); sync(); needFx(); }; F.d.onchange = () => { sync(); needFx(); }; F.p.onchange = sync; F.tf.onchange = sync;
   $('#tf').onsubmit = e => {
     e.preventDefault(); const err = m => { const x = $('.err', sheet); x.hidden = false; x.textContent = m; };
-    const n = parseNum(F.n.value), px = parsePrice(F.px.value, prices(F.f.value).at(-1)?.[1]), fee = F.fee.value ? parseEur(F.fee.value) : 0, ccy = fund(F.f.value).ccy, fx = ccy === 'EUR' ? 1 : parseNum(F.fx.value);
+    const O = other(), P = O && deal(); if (O && !P) return err('Falten dades: el total, els euros i la quantitat han de ser més grans que zero, i la comissió, més petita que el total.');
+    const n = parseNum(F.n.value), px = O ? P.px : parsePrice(F.px.value, last()), fee = O ? P.fee : F.fee.value ? parseEur(F.fee.value) : 0, fx = fund(F.f.value).ccy === 'EUR' ? 1 : parseNum(F.fx.value);
     if (!(n > 0) || !(px > 0)) return err('Les participacions i el preu han de ser més grans que zero.');
     if (!(fee >= 0)) return err('La comissió no és un número vàlid.');
     if (!(fx > 0)) return err('Falta el canvi a euros.');
     const o = { id: t.id || uid(), p: F.p.value, f: F.f.value, d: F.d.value, t: type, n, px };
-    if (fx !== 1) o.fx = fx; if (fee && type !== 'transfer') o.fee = fee; if (t.open && F.d.value === t.d) o.open = t.open;
+    if (O) o.paid = { ccy: F.pay.value, tot: parseEur(F.gross.value), ...(F.fee.value && { fee: parseEur(F.fee.value) }) }; if (fx !== 1) o.fx = fx; if (fee && type !== 'transfer') o.fee = fee; if (t.open && F.d.value === t.d) o.open = t.open;
     const note = F.note.value.trim(), tags = [...new Set(F.tags.value.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean))]; if (note) o.note = note; if (tags.length) o.tags = tags;
     if (t.auto) o.auto = true; if (t.basis && !isNew && t.n === n && t.f === o.f) o.basis = t.basis;
     if (type === 'transfer') { const tn = parseNum(F.tn.value), tpx = parsePrice(F.tpx.value, prices(F.tf.value).at(-1)?.[1]);
@@ -397,10 +429,10 @@ function txSheet(tx, preFund, like) {
     db.txs = next; if (isNew) settle([o]); changed('Desat'); update();
   };
   // La còpia porta la data d'avui i el mateix import: el preu i les participacions són els del dia.
-  if (!isNew) $('#cp').onclick = () => txSheet(null, null, { t: t.t, p: t.p, f: t.f, d: today(), tot: +(t.n * t.px).toFixed(2), ...(t.fee && { fee: t.fee }), ...(t.to && { to: { f: t.to.f } }), ...(t.note && { note: t.note }), ...(t.tags && { tags: t.tags }) });
+  if (!isNew) $('#cp').onclick = () => txSheet(null, null, { t: t.t, p: t.p, f: t.f, d: today(), tot: +(t.n * t.px).toFixed(2), ...(t.paid && { paid: t.paid }), ...(t.fee && !t.paid && { fee: t.fee }), ...(t.to && { to: { f: t.to.f } }), ...(t.note && { note: t.note }), ...(t.tags && { tags: t.tags }) });
   if (!isNew) $('#del').onclick = e => { if (e.target.dataset.ok) { const undo = erasing(() => { db.txs = db.txs.filter(x => x.id !== t.id); }); changed('Moviment esborrat', undo); } else { e.target.dataset.ok = 1; e.target.textContent = 'Segur? Esborra'; } };
   view.sync = () => { if ($('#tf')?.elements === F) sync(); }; // els preus poden arribar amb el formulari obert
-  sync();
+  sync(); needFx();
 }
 
 function fundForm(id, done, title) {

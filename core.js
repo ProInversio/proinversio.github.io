@@ -222,3 +222,10 @@ export function mergeStates(a, b) {
   }
   return out;
 }
+
+/** Compra o venda en una altra moneda: del total (comissió inclosa), els euros i la quantitat en surten el canvi i el preu. */
+export function paidDeal({ sell, n, gross, eur, fee = 0 }) {
+  const s = sell ? -1 : 1; if (!(n > 0 && gross > 0 && eur > 0 && fee >= 0 && gross - s * fee > 0)) return null;
+  const fx = eur / gross, f = +(fee * fx).toFixed(2); // n × px ± comissió torna a donar els euros exactes
+  return { fx, fee: f, px: (eur - s * f) / n, paid: (gross - s * fee) / n };
+}

@@ -2,8 +2,10 @@
 import { replay, series, mergePrices, sortTx, at, addDays, EPS } from './core.js';
 import { db, cache } from './store.js';
 export const fund = id => db.funds[id] || { name: '?', ccy: 'EUR' };
-let P = {}, G = null;
-export const reset = () => { P = {}; G = null; };
+let P = {}, G = {}, B = 'EUR';
+export const reset = () => { P = {}; G = {}; };
+/** Fa un càlcul en una altra moneda: els preus, amb el canvi de cada dia, i les compres, amb el del dia que es van fer. */
+const within = (c, fn) => { const old = B; B = c || 'EUR'; try { return fn(); } finally { B = old; } };
 export const prices = f => P[f] ??= mergePrices(cache[f]?.p, fund(f).manual, db.txs, f);
 export const fxAt = (c, d) => {
   if (c === 'EUR') return 1;
@@ -13,7 +15,12 @@ export const fxAt = (c, d) => {
 };
 /** Fals si encara no s'ha pogut baixar el canvi d'aquesta divisa: aleshores fxAt torna 1. */
 export const hasFx = c => c === 'EUR' || !!cache['FX:' + c]?.p?.length || db.txs.some(t => t.fx && fund(t.f).ccy === c);
-export const quote = (f, d) => { const p = at(prices(f), d) || prices(f)[0]; return p ? p[1] * fxAt(fund(f).ccy, d) : 0; };
+export const quote = (f, d) => { const p = at(prices(f), d) || prices(f)[0]; return p ? p[1] * fxAt(fund(f).ccy, d) / fxAt(B, d) : 0; };
+/** Un moviment amb els imports en la moneda `c`. Si es va pagar en aquesta moneda, amb el canvi que es va aplicar. */
+export function inMoney(t, c = 'EUR') {
+  if (c === 'EUR') return t; const own = t.n * t.px * (t.fx || 1) + (t.t === 'sell' ? -1 : 1) * (t.fee || 0), k = t.paid?.ccy === c && own > 0 ? t.paid.tot / own : 1 / fxAt(c, t.d);
+  return { ...t, fx: (t.fx || 1) * k, ...(t.fee && { fee: t.fee * k }), ...(t.basis != null && { basis: t.basis * k }) };
+}
 
 /** Comissions cobrades al compte (gestió, custòdia) de les carteres d'aquests moviments, des que comencen. */
 export function costsOf(txs, day = '9999') {
@@ -23,7 +30,8 @@ export function costsOf(txs, day = '9999') {
 /** Dividends cobrats de les carteres d'aquests moviments, des que comencen. */
 export function divsOf(txs, day = '9999') { const first = {}; for (const t of txs) if (!(first[t.p] <= t.d)) first[t.p] = t.d; return db.divs.filter(x => x.p in first && x.d >= first[x.p] && x.d <= day).sort((a, b) => a.d < b.d ? -1 : 1); }
 /** Els lots no es barregen entre carteres: el FIFO es calcula per cartera i després se suma. */
-export function summary(txs, day) {
+export const summary = (txs, day, c) => within(c, () => summed(txs.map(t => inMoney(t, c)), day));
+function summed(txs, day) {
   const S = { value: 0, cost: 0, realized: 0, day: 0, prev: 0, invested: 0, flows: [], funds: {}, short: false };
   for (const p of new Set(txs.map(t => t.p))) {
     const st = replay(txs.filter(t => t.p === p));
@@ -46,14 +54,15 @@ export function summary(txs, day) {
     S.value += x.value; S.cost += x.cost; S.day += x.day; if (real) S.prev += x.value - x.day;
   }
   // Les comissions del compte van a part, com a MyInvestor: ni al guany ni al rendiment.
-  S.fees = costsOf(txs, day).reduce((a, x) => a + x.eur, 0);
+  S.fees = costsOf(txs, day).reduce((a, x) => a + x.eur / fxAt(B, x.d), 0);
   // Un dividend surt de la inversió i va a la butxaca, com una venda sense participacions.
-  S.divs = 0; for (const x of divsOf(txs, day)) { S.divs += x.eur; S.invested -= x.eur; S.flows.push([x.d, x.eur]); }
+  S.divs = 0; for (const x of divsOf(txs, day)) { const v = x.eur / fxAt(B, x.d); S.divs += v; S.invested -= v; S.flows.push([x.d, v]); }
   S.gain = S.value - S.cost; S.total = S.gain + S.realized + S.divs;
   return S;
 }
-export function history(txs, day) {
-  const h = merged(txs, day), cs = divsOf(txs, day).map(x => ({ d: x.d, eur: -x.eur })); if (!cs.length) return h;
+export const history = (txs, day, c) => within(c, () => charted(txs.map(t => inMoney(t, c)), day));
+function charted(txs, day) {
+  const h = merged(txs, day), cs = divsOf(txs, day).map(x => ({ d: x.d, eur: -x.eur / fxAt(B, x.d) })); if (!cs.length) return h;
   let i = 0, sum = 0; return h.map(p => { let now = 0; while (i < cs.length && cs[i].d <= p.d) now += cs[i++].eur; sum += now; return { ...p, gain: p.gain - sum, flow: p.flow + now }; });
 }
 function merged(txs, day) {
@@ -65,11 +74,12 @@ function merged(txs, day) {
 }
 
 /** Guany de cada moviment. D'una compra, el d'avui del que en queda, també si s'ha traspassat a un altre fons, més el que ja se'n va cobrar. D'una venda o un traspàs, el que portava guanyat aquell dia. */
-export function dealGain(t, day) {
-  if (!G) { G = {}; for (const p of new Set(db.txs.map(x => x.p))) { const st = replay(db.txs.filter(x => x.p === p)), add = (id, g) => { G[id] = (G[id] || 0) + g; };
+export const dealGain = (t, day, c = 'EUR') => within(c, () => gainOf(t, day, c));
+function gainOf(t, day, c) {
+  let g = G[c]; if (!g) { g = G[c] = {}; const all = db.txs.map(x => inMoney(x, c)); for (const p of new Set(all.map(x => x.p))) { const st = replay(all.filter(x => x.p === p)), add = (id, v) => { g[id] = (g[id] || 0) + v; };
     for (const f in st.pos) { const q = quote(f, day); for (const l of st.pos[f].lots) add(l.id, l.n * q - l.cost); }
-    for (const s of st.sales) { for (const l of s.lots) add(l.id, l.gain); G['=' + s.id] = [s.gain, s.cost]; } for (const id in st.moves || {}) G['=' + id] = [st.moves[id].gain, st.moves[id].cost]; } }
-  const x = G['=' + t.id]; if (x) return { gain: x[0], cost: x[1] }; return { gain: G[t.id] ?? 0, cost: t.basis ?? t.n * t.px * (t.fx || 1) + (t.fee || 0) };
+    for (const s of st.sales) { for (const l of s.lots) add(l.id, l.gain); g['=' + s.id] = [s.gain, s.cost]; } for (const id in st.moves || {}) g['=' + id] = [st.moves[id].gain, st.moves[id].cost]; } }
+  const x = g['=' + t.id]; if (x) return { gain: x[0], cost: x[1] }; t = inMoney(t, c); return { gain: g[t.id] ?? 0, cost: t.basis ?? t.n * t.px * (t.fx || 1) + (t.fee || 0) };
 }
 /** Posició inicial sense data real (open: true). Amb open: 'saldo' se sap què hi havia aquell dia, però no quan es va comprar. */
 export const guessed = t => t.open === true;

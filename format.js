@@ -7,7 +7,7 @@ export const eur0 = nf({ maximumFractionDigits: 0 });
 /** Un número de l'eix, amb els decimals que calguin perquè dues ratlles no portin el mateix. */
 export const axisNum = (v, step = 1) => { let d = 0; while (d < 4 && Math.abs(step * 10 ** d - Math.round(step * 10 ** d)) > 1e-6) d++; return num(v, d, d); };
 export const num = (v, max = 4, min = 0) => nf({ maximumFractionDigits: max, minimumFractionDigits: min })(v);
-export const signed = v => (v > 0 ? '+' : '') + money(v);
+export const signed = (v, c) => (v > 0 ? '+' : '') + money(v, c);
 export const pct = v => v == null || !isFinite(v) ? '–' : nf({ style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' })(v);
 export const date = (d, o = { day: 'numeric', month: 'short', ...(+d.slice(0, 4) !== new Date().getFullYear() && { year: 'numeric' }) }) => kept(Intl.DateTimeFormat, o).format(new Date(d + 'T12:00:00'));
 export const dir = v => v > .00001 ? 'up' : v < -.00001 ? 'down' : '';

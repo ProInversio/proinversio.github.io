@@ -185,6 +185,7 @@ export async function refresh(ids) {
   }));
   const t0 = db.txs.map(t => t.d).sort()[0], ix = indexKey(); if (t0 && ix.startsWith('_')) await load(ix, 'prices', { symbol: ix.slice(7) }, addDays(t0, -10)).catch(() => {});
   const old = db.txs.map(t => t.d).sort()[0] || iso(new Date()), year = addDays(iso(new Date()), -3650);
+  for (const p of db.ports) if (p.ccy && p.ccy !== 'EUR') ccy.add(p.ccy);
   await Promise.all([...ccy].map(c => load('FX:' + c, 'fx', { ccy: c }, addDays(old < year ? old : year, -10)).catch(() => failed.push('FX:' + c))));
   if (db.accounts.some(a => a.kind === HOUSE)) await loadHousing();
   if (db.loans.some(l => l.var)) await loadEuribor();

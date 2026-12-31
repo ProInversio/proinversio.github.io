@@ -22,7 +22,7 @@ export function shared(o = db, s = db.share, day = today()) {
   const r = x => +(x * k).toFixed(8), used = new Set(src.flatMap(t => [t.f, t.to?.f]).filter(Boolean));
   const pick = (x, keys) => Object.fromEntries(keys.filter(n => x[n] != null).map(n => [n, x[n]]));
   return {
-    v: 1, who: s.who || '', pct: !!s.pct, ports: o.ports.filter(p => P.has(p.id)).map(p => pick(p, ['id', 'name', 'pension', 'prev'])),
+    v: 1, who: s.who || '', pct: !!s.pct, ports: o.ports.filter(p => P.has(p.id)).map(p => pick(p, ['id', 'name', 'pension', 'prev', 'ccy'])),
     funds: Object.fromEntries([...used].map(f => [f, pick(o.funds[f], ['name', 'isin', 'symbol', 'ccy', 'own', 'bench', 'ter'])])),
     txs: src.map(t => ({ ...pick(t, ['id', 'p', 'f', 'd', 't', 'px', 'fx', 'open']), n: r(t.n), ...(t.fee && { fee: r(t.fee) }), ...(t.to && { to: { ...t.to, n: r(t.to.n) } }) })),
     costs: cut(o.costs).map(c => ({ ...pick(c, ['id', 'p', 'd', 'name']), eur: r(c.eur) })),

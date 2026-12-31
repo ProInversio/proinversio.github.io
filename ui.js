@@ -11,8 +11,8 @@ export const today = () => iso(new Date());
 export const col = i => i >= 0 && i < 8 ? `var(--f${i + 1})` : 'var(--other)';
 export const colorOf = id => col(Object.keys(db.funds).indexOf(id));
 export const plain = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const secret = h => db.ui.hide ? '•••• €' : h;
-export const eur = v => secret(money(v)), sgn = v => secret(signed(v));
+const secret = (h, c) => db.ui.hide ? `•••• ${c && c !== 'EUR' ? c : '€'}` : h;
+export const eur = (v, c) => secret(money(v, c), c), sgn = (v, c) => secret(signed(v, c), c);
 /** Participacions: amb el preu al costat permetrien calcular l'import. */
 export const qty = v => db.ui.hide ? '••••' : num(v, v && Math.abs(v) < 1 ? 8 : 4);
 export const RANGES = { '1S': 7, '1M': 31, '6M': 183, '1A': 366, 'Max': 1e5 };

@@ -1,6 +1,6 @@
 import { paidDeal, replay, xirr, at, addDays, parseNum, parseEur, parsePrice, parseImport, sortTx, versus, rebalance, due, isCrypto, guessRegion, REGIONS, EPS } from './core.js';
 import { db, cache, save, uid, backup, restore, combine, MIRROR, refresh, loadFx, search, INDEXES, indexKey, indexName, terOf, inUse, hooks, needsBackup, HOUSE, GUEST } from './store.js';
-import { fallLimits, fund, reset, prices, fxAt, hasFx, summary, history, backdate, guessed, atMarket, since, dealGain, importDue } from './calc.js';
+import { fallLimits, fund, reset, prices, fxAt, hasFx, inMoney, summary, history, backdate, guessed, atMarket, since, dealGain, importDue } from './calc.js';
 import { pushState, enablePush, disablePush, testPush } from './push.js';
 import { sync, join, newCode, validCode } from './sync.js';
 import { lineChart } from './chart.js';
@@ -80,7 +80,7 @@ function renderHome() {
   const part = {
     inv: () => `<section class="card">${db.ports.length > 1 ? `<div class="item total"><h2>Total d'inversions</h2><b class="r">${eur(S.value)}</b><span class="s">Suma de les ${db.ports.length} carteres</span><span class="r s ${dir(S.day)}">${S.prev ? `${sgn(S.day)} · ${pct(S.day / S.prev)}` : ''}</span></div>` : '<h2>Inversions</h2>'}${db.ports.length ? `<ul class="list ${db.ports.length > 1 ? 'parts' : ''}">${db.ports.map(p => { const x = summary(db.txs.filter(t => t.p === p.id), today()), n = opened(x).length;
     return `<li><button class="item" data-go="inv" data-port="${esc(p.id)}"><span class="n">${esc(p.name)}</span><span class="r v">${eur(x.value)}</span>
-      ${x.prev ? `<span class="s">Últim dia</span><span class="r s ${dir(x.day)}">${sgn(x.day)} · ${pct(x.day / x.prev)}</span>` : ''}${db.pend.some(o => o.p === p.id) ? `<span class="s">Compres en curs</span><span class="r s">${eur(pendSum(db.pend.filter(o => o.p === p.id)))}</span>` : ''}${x.cost ? `<span class="s">Guany total</span><span class="r s ${dir(x.gain)}">${sgn(x.gain)} · ${pct(x.gain / x.cost)}</span>` : `<span class="s">${n ? '' : 'Encara buida'}</span>`}</button></li>`; }).join('')}</ul>` : '<div class="acts"><button class="btn" data-newport>Crea una cartera</button></div>'}</section>`,
+      ${x.prev ? `<span class="s">Últim dia</span><span class="r s ${dir(x.day)}">${sgn(x.day)} · ${pct(x.day / x.prev)}</span>` : ''}${db.pend.some(o => o.p === p.id) ? `<span class="s">Compres en curs</span><span class="r s">${eur(pendSum(db.pend.filter(o => o.p === p.id)))}</span>` : ''}${x.cost ? `<span class="s">Guany total</span><span class="r s ${dir(x.gain)}">${sgn(x.gain)} · ${pct(x.gain / x.cost)}</span>` : `<span class="s">${n ? '' : 'Encara buida'}</span>`}${x.cost && ccyOf(p) !== 'EUR' ? (y => `<span class="s">En ${PAY.find(z => z[0] === p.ccy)[1].split(' (')[0].toLowerCase()}</span><span class="r s">${eur(y.value, p.ccy)} · <span class="${dir(y.gain)}">${pct(y.gain / y.cost)}</span></span>`)(summary(db.txs.filter(t => t.p === p.id), today(), p.ccy)) : ''}</button></li>`; }).join('')}</ul>` : '<div class="acts"><button class="btn" data-newport>Crea una cartera</button></div>'}</section>`,
     acc: () => `<section class="card"><h2>Comptes, casa i préstecs</h2>${extra ? `<ul class="list">${db.accounts.some(a => a.kind !== HOUSE) ? row('data-go="acc" data-sec="savings"', 'Estalvi', perDay() > .005 ? 'Interessos' : 'Sense interès posat', eur(saved), perDay() > .005 ? `${sgn(perDay())} al dia` : '', 'up') : ''}${home ? row('data-go="acc" data-sec="home"', 'Casa', 'Segons l\'índex de preus', eur(home)) : ''}${db.goods.length ? row('data-go="acc" data-sec="all"', 'Altres béns', db.goods.length === 1 ? esc(db.goods[0].name) : `${db.goods.length} béns`, eur(things())) : ''}${db.loans.length ? row('data-go="acc" data-sec="loans"', 'Préstecs', `${eur(live.reduce((s, l) => s + l.pay, 0))} al mes`, sgn(-owe)) : ''}
     ${row('data-tool="wealth"', 'Evolució del patrimoni', 'Gràfic i repartiment', '')}</ul>` : '<p class="note">Afegeix-hi l\'estalvi, la casa o la hipoteca i aquí dalt veuràs el patrimoni sencer.</p><div class="acts"><button class="btn" data-go="acc">Afegeix-los</button></div>'}</section>`,
     watch: () => `${w.length ? `<section class="card"><h2>Seguiment</h2><ul class="list">${w.slice(0, 4).map(f => { const c = change(f, 1), l = prices(f).at(-1); return row(`data-fund="${esc(f)}"`, fund(f).name, 'Últim dia', l ? `${num(l[1], 4, 2)} ${esc(fund(f).ccy)}` : '–', pct(c), dir(c)); }).join('')}</ul>${w.length > 4 ? `<div class="acts" style="margin-top:10px"><button class="btn" data-go="inv" data-port="watch">Mostra els ${w.length}</button></div>` : ''}</section>` : ''}`,
@@ -93,20 +93,23 @@ function renderHome() {
   <section class="hero"><div><div class="k">${owe ? 'Patrimoni net' : extra ? 'Patrimoni total' : 'Valor actual'}</div><div class="big">${eur(S.value + saved + home - owe)}</div>${S.prev ? `<p class="sum"><b class="${dir(S.day)}">${sgn(S.day)}</b> l'últim dia</p>` : ''}</div></section>
   ${homeList().filter(x => x[1]).map(([k]) => part[k]()).join('')}`;
 }
+/** La moneda en què es mostra la cartera oberta: la que s'hagi triat, si ja se'n té el canvi. Els totals de tot plegat van en euros. */
+const ccyOf = p => p?.ccy && p.ccy !== 'EUR' && hasFx(p.ccy) ? p.ccy : 'EUR', cc = () => ccyOf(db.ports.find(p => p.id === db.ui.port)), mny = v => eur(v, cc()), mnyS = v => sgn(v, cc());
+const indexIn = () => { const p = indexPrices(), c = cc(); return p && c !== 'EUR' ? p.map(([d, v]) => [d, v / fxAt(c, d)]) : p; };
 function renderInv() {
   if (!db.ports.length) { main.innerHTML = START; return; }
-  const txs = mine(), S = summary(txs, today()), open = opened(S);
+  const txs = mine(), S = summary(txs, today(), cc()), open = opened(S);
   if (!txs.length) { main.innerHTML = `<div class="card empty"><h2>Encara no hi ha moviments</h2><p class="note">Afegeix la primera compra d'aquesta cartera.</p>
       <div class="acts"><button class="btn p" data-addtx>Afegeix moviment</button><button class="btn" data-import>Importa</button></div></div>${pendCard()}`; return; }
   main.innerHTML = `${notes()}${stale(S)}
   ${S.short ? '<div class="warn">Hi ha una venda o un traspàs amb més participacions de les que tenies. Revisa els moviments.</div>' : ''}
-  <section class="hero"><div><div class="k">Valor actual</div><div class="big">${eur(S.value)}</div><p class="sum"><b class="${dir(S.gain)}">${sgn(S.gain)} · ${pct(S.gain / S.cost)}</b> de guany</p></div>
+  <section class="hero"><div><div class="k">Valor actual${cc() === 'EUR' ? '' : `, en ${PAY.find(x => x[0] === cc())[1].split(' (')[0].toLowerCase()}`}</div><div class="big">${mny(S.value)}</div><p class="sum"><b class="${dir(S.gain)}">${mnyS(S.gain)} · ${pct(S.gain / S.cost)}</b> de guany</p></div>
     <div class="stats">
-      <div><div class="k">Últim dia</div><div class="v ${dir(S.day)}">${S.prev ? `<span>${sgn(S.day)}</span> <span>${pct(S.day / S.prev)}</span>` : '–'}</div></div>
-      <div><div class="k">Cost de compra</div><div class="v">${eur(S.cost)}</div></div>
-      ${S.fees > .005 ? `<div><div class="k">Comissions pagades</div><div class="v">${sgn(-S.fees)}</div></div>` : ''}
-      ${Math.abs(S.realized) > .005 ? `<div><div class="k">Guany ja cobrat</div><div class="v ${dir(S.realized)}">${sgn(S.realized)}</div></div>` : ''}
-      ${S.divs > .005 ? `<div><div class="k">Dividends cobrats</div><div class="v up">${sgn(S.divs)}</div></div>` : ''}
+      <div><div class="k">Últim dia</div><div class="v ${dir(S.day)}">${S.prev ? `<span>${mnyS(S.day)}</span> <span>${pct(S.day / S.prev)}</span>` : '–'}</div></div>
+      <div><div class="k">Cost de compra</div><div class="v">${mny(S.cost)}</div></div>
+      ${S.fees > .005 ? `<div><div class="k">Comissions pagades</div><div class="v">${mnyS(-S.fees)}</div></div>` : ''}
+      ${Math.abs(S.realized) > .005 ? `<div><div class="k">Guany ja cobrat</div><div class="v ${dir(S.realized)}">${mnyS(S.realized)}</div></div>` : ''}
+      ${S.divs > .005 ? `<div><div class="k">Dividends cobrats</div><div class="v up">${mnyS(S.divs)}</div></div>` : ''}
     </div></section>
   <div class="tabs">${seg([['fons', 'Fons'], ['mov', 'Moviments'], ['ana', 'Anàlisi']], view.tab, 'tab', 'Secció')}</div>
   ${view.tab !== 'fons' ? `<section class="card">${view.tab === 'mov' ? txList(txs) : analysis(S, open, txs)}</section>` : `  <div class="cols"><div><section class="card"><div class="row"><h2>Evolució</h2>${seg([['gain', 'Guany'], ['value', 'Valor'], ['index', 'Índex'], ['funds', 'Fons']], view.mode, 'mode', 'Què es mostra')}</div>
@@ -132,9 +135,9 @@ function renderWatch() {
 const indexPrices = () => cache[indexKey()]?.p;
 function drawMain(txs) {
   const el = $('#chart'); if (!el) return;
-  const mode = view.mode, h = history(backdate(txs, today()), today()), ax = (v, step) => db.ui.hide ? '••' : axisNum(v, step), part = l => l.length < h.length;
+  const mode = view.mode, h = history(backdate(txs, today()), today(), cc()), ax = (v, step) => db.ui.hide ? '••' : axisNum(v, step), part = l => l.length < h.length;
   if (mode === 'funds') {
-    const from = addDays(today(), -Math.min(RANGES[view.range], 40000)), S = summary(txs, today()), ids = opened(S).filter(f => prices(f).length > 1), start = view.range === 'Max' ? txs.map(t => t.d).sort()[0] : from;
+    const from = addDays(today(), -Math.min(RANGES[view.range], 40000)), S = summary(txs, today(), cc()), ids = opened(S).filter(f => prices(f).length > 1), start = view.range === 'Max' ? txs.map(t => t.d).sort()[0] : from;
     if (!ids.length) { el.innerHTML = '<p class="note">Encara no hi ha prou preus dels teus fons.</p>'; return; }
     const pts = rebase(ids.map(f => prices(f)), start).map(p => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, k === 'd' ? v : v / 100 - 1]))), l = pts.at(-1), rows = ids.map((f, i) => [f, i, l?.['s' + i] ?? 0]).sort((a, b) => b[2] - a[2]);
     $('#mchg').textContent = pts.length > 1 ? `Què ha fet cada fons des ${ofDay(pts[0].d)}, l'hagis tingut tot aquest temps o no.` : '';
@@ -143,49 +146,50 @@ function drawMain(txs) {
   }
   if (mode === 'index') {
     if (txs.some(guessed)) { el.innerHTML = '<p class="note">Per comparar-ho amb l\'índex calen les dates reals de les teves compres. Importa-les des de Moviments.</p>'; return; }
-    const m = atMarket(txs), h = history(m, today()), idx = versus(summary(m, today()).flows, indexPrices(), h.map(p => p.d));
+    const m = atMarket(txs), h = history(m, today(), cc()), idx = versus(summary(m, today(), cc()).flows, indexIn(), h.map(p => p.d));
     if (!idx) { el.innerHTML = '<p class="note">Encara no hi ha dades de l\'índex per a aquestes dates.</p>'; return; }
     const pts = cut(h.map(p => ({ ...p, idx: idx.get(p.d) })), view.range);
     // En un tros del temps, tots dos comencen de zero: es compara què ha fet cadascun aquests dies.
     if (part(pts) && pts.length > 1) {
       const a = pts[0], q = pts.map(p => ({ ...p, gain: p.gain - a.gain, idx: p.idx - a.idx })), z = q.at(-1);
-      $('#mchg').innerHTML = `Des ${ofDay(a.d)}, tu <b class="${dir(z.gain)}">${sgn(z.gain)}</b><br>${esc(indexName())} <b class="${dir(z.idx)}">${sgn(z.idx)}</b>${view.range === '1S' ? '<br><span style="font-size:14px">Els fons publiquen el preu més tard que l\'índex: en pocs dies la comparació pot enganyar.</span>' : ''}`;
+      $('#mchg').innerHTML = `Des ${ofDay(a.d)}, tu <b class="${dir(z.gain)}">${mnyS(z.gain)}</b><br>${esc(indexName())} <b class="${dir(z.idx)}">${mnyS(z.idx)}</b>${view.range === '1S' ? '<br><span style="font-size:14px">Els fons publiquen el preu més tard que l\'índex: en pocs dies la comparació pot enganyar.</span>' : ''}`;
       return drawIdx(q);
     }
-    const l = pts.at(-1), inv = summary(m, today()).invested; if (l) $('#mchg').innerHTML = `En total, tu <b class="${dir(l.gain)}">${sgn(l.gain)} · ${pct(l.gain / inv)}</b><br>${esc(indexName())} <b class="${dir(l.idx)}">${sgn(l.idx)} · ${pct(l.idx / inv)}</b>`;
+    const l = pts.at(-1), inv = summary(m, today(), cc()).invested; if (l) $('#mchg').innerHTML = `En total, tu <b class="${dir(l.gain)}">${mnyS(l.gain)} · ${pct(l.gain / inv)}</b><br>${esc(indexName())} <b class="${dir(l.idx)}">${mnyS(l.idx)} · ${pct(l.idx / inv)}</b>`;
     return drawIdx(pts);
     function drawIdx(pts) { return lineChart(el, { pts, zero: true, axis: ax, label: `El teu guany comparat amb ${indexName()}`, lines: [{ key: 'gain', name: 'El teu guany', color: 'var(--s1)' }, { key: 'idx', name: indexName(), color: 'var(--f2)' }],
-      tip: p => `<b>${sgn(p.gain)}</b><br>${esc(indexName())} ${sgn(p.idx)}<br>${date(p.d)}` }); }
+      tip: p => `<b>${mnyS(p.gain)}</b><br>${esc(indexName())} ${mnyS(p.idx)}<br>${date(p.d)}` }); }
   }
   const gain = mode === 'gain', pts = cut(h, view.range), ds = pts.map(p => [p.d]), done = {};
-  for (const t of txs) if (!t.open && t.t !== 'transfer' && ds.length && t.d >= ds[0][0]) { const d = at(ds, t.d)[0]; (done[d] ??= { buy: 0, sell: 0 })[t.t] += t.n * t.px * (t.fx || 1); }
+  for (const t of txs.map(t => inMoney(t, cc()))) if (!t.open && t.t !== 'transfer' && ds.length && t.d >= ds[0][0]) { const d = at(ds, t.d)[0]; (done[d] ??= { buy: 0, sell: 0 })[t.t] += t.n * t.px * (t.fx || 1); }
   // El període sencer coincideix amb el guany de dalt; els altres es comparen amb el que hi havia més el que s'hi ha posat.
-  if (pts.length > 1) { const a = pts[0], b = pts.at(-1), whole = pts.length === h.length, all = summary(txs, today()), realized = Math.abs(all.realized) + all.divs > .005, put = pts.slice(1).reduce((s, p) => s + Math.max(0, p.flow), 0);
-    const g = b.gain - (whole ? 0 : a.gain), base = whole && !realized ? b.cost : (whole ? Math.max(0, a.flow) : a.value) + put; $('#mchg').innerHTML = `<b class="${dir(g)}">${sgn(g)} · ${pct(base ? g / base : null)}</b> des ${ofDay(a.d)}`; }
+  if (pts.length > 1) { const a = pts[0], b = pts.at(-1), whole = pts.length === h.length, all = summary(txs, today(), cc()), realized = Math.abs(all.realized) + all.divs > .005, put = pts.slice(1).reduce((s, p) => s + Math.max(0, p.flow), 0);
+    const g = b.gain - (whole ? 0 : a.gain), base = whole && !realized ? b.cost : (whole ? Math.max(0, a.flow) : a.value) + put; $('#mchg').innerHTML = `<b class="${dir(g)}">${mnyS(g)} · ${pct(base ? g / base : null)}</b> des ${ofDay(a.d)}`; }
   // Una nota d'un dia sense valors es marca el dia anterior que en tingui.
   const said = {}; for (const n of notesFor()) if (ds.length && n.d >= ds[0][0]) (said[at(ds, n.d)[0]] ??= []).push(n); $('#nl').innerHTML = `<button class="btn" data-notes>${notesFor().length ? `Notes (${notesFor().length})` : 'Afegeix una nota'}</button>`;
-  const deals = d => ['buy', 'sell'].filter(k => done[d]?.[k]).map(k => `${TYPE[k]} ${eur(done[d][k])}<br>`).join('');
+  const deals = d => ['buy', 'sell'].filter(k => done[d]?.[k]).map(k => `${TYPE[k]} ${mny(done[d][k])}<br>`).join('');
   $('#dl').hidden = !Object.keys(done).length;
   const c = lineChart(el, { pts, marks: Object.keys(done), flags: Object.keys(said), dot: 3, zero: gain, axis: ax, label: gain ? 'Guany al llarg del temps' : 'Valor i cost al llarg del temps',
     lines: gain ? [{ key: 'gain', color: 'var(--s1)', area: true }] : [{ key: 'value', name: 'Valor', color: 'var(--s1)', area: true }, { key: 'cost', name: 'Cost', color: 'var(--ink2)', soft: true }],
-    tip: p => `<b>${gain ? sgn(p.gain) : eur(p.value)}</b><br>${gain && p.cost ? `${pct(p.gain / p.cost)} del cost<br>` : ''}${gain ? '' : `Cost ${eur(p.cost)}<br>`}${deals(p.d)}${(said[p.d] || []).map(n => `<span class="say">${esc(n.text)}</span>`).join('')}${date(p.d)}` });
-  if (!gain && c?.off.length) $('#lgc').textContent = `Cost de compra: ${db.ui.hide ? '••' : eur(pts.at(-1).cost)}, fora de l'escala`;
+    tip: p => `<b>${gain ? mnyS(p.gain) : mny(p.value)}</b><br>${gain && p.cost ? `${pct(p.gain / p.cost)} del cost<br>` : ''}${gain ? '' : `Cost ${mny(p.cost)}<br>`}${deals(p.d)}${(said[p.d] || []).map(n => `<span class="say">${esc(n.text)}</span>`).join('')}${date(p.d)}` });
+  if (!gain && c?.off.length) $('#lgc').textContent = `Cost de compra: ${db.ui.hide ? '••' : mny(pts.at(-1).cost)}, fora de l'escala`;
 }
 function fundList(S, open, txs) {
   const sold = {}; for (const p of new Set(txs.map(t => t.p))) for (const s of replay(txs.filter(t => t.p === p)).sales) sold[s.f] = (sold[s.f] || 0) + s.cost;
   const closed = Object.keys(S.funds).filter(f => S.funds[f].n <= EPS);
   return `<ul class="list">${open.map(f => { const x = S.funds[f]; return `<li><button class="item" data-fund="${esc(f)}">
-    <span class="n">${esc(fund(f).name)}</span><span class="r v">${eur(x.value)}</span>
-    <span class="s">${x.dayPct == null ? 'Encara sense variació' : `Últim dia <span class="${dir(x.day)}">${sgn(x.day)} · ${pct(x.dayPct)}</span>`}</span><span class="r s ${dir(x.gain)}">${sgn(x.gain)}</span>
+    <span class="n">${esc(fund(f).name)}</span><span class="r v">${mny(x.value)}</span>
+    <span class="s">${x.dayPct == null ? 'Encara sense variació' : `Últim dia <span class="${dir(x.day)}">${mnyS(x.day)} · ${pct(x.dayPct)}</span>`}</span><span class="r s ${dir(x.gain)}">${mnyS(x.gain)}</span>
     <span class="s">${stamp(f, x.d).split(' · ')[0]}</span><span class="r s ${dir(x.gain)}">${pct(x.gain / x.cost)}</span></button></li>`; }).join('')}
-    ${closed.map(f => `<li><button class="item" data-fund="${esc(f)}"><span class="n">${esc(fund(f).name)}</span><span class="r s ${dir(S.funds[f].realized)}">${sgn(S.funds[f].realized)}</span><span class="s">${sold[f] ? 'Posició tancada' : 'Traspassat a un altre fons'}</span>${sold[f] ? `<span class="r s ${dir(S.funds[f].realized)}">${pct(S.funds[f].realized / sold[f])}</span>` : ''}</button></li>`).join('')}</ul>`;
+    ${closed.map(f => `<li><button class="item" data-fund="${esc(f)}"><span class="n">${esc(fund(f).name)}</span><span class="r s ${dir(S.funds[f].realized)}">${mnyS(S.funds[f].realized)}</span><span class="s">${sold[f] ? 'Posició tancada' : 'Traspassat a un altre fons'}</span>${sold[f] ? `<span class="r s ${dir(S.funds[f].realized)}">${pct(S.funds[f].realized / sold[f])}</span>` : ''}</button></li>`).join('')}</ul>`;
 }
+const typeOf = t => t.spent ? 'Pagament' : TYPE[t.t];
 function txRow(t, single) {
-  if (view.pick && !single) return `<li><label class="check" style="margin:0;min-height:60px"><input type="checkbox" data-pk="${esc(t.id)}" ${view.pick.has(t.id) ? 'checked' : ''}><span class="item" style="padding:9px 0"><span class="n">${esc(fund(t.f).name)}</span><span class="r v">${eur(t.n * t.px * (t.fx || 1))}</span><span class="s wide">${TYPE[t.t]} · ${date(t.d)}${(t.tags || []).map(x => ` #${esc(x)}`).join('')}</span></span></label></li>`;
-  const f = fund(t.f), paid = t.n * t.px * (t.fx || 1) + (t.paid ? (t.t === 'sell' ? -1 : 1) * (t.fee || 0) : 0), { gain: g, cost } = dealGain(t, today());
-  return `<li><button class="item" data-tx="${esc(t.id)}"><span class="n">${single ? '' : esc(f.name) + (t.to ? ' → ' + esc(fund(t.to.f).name) : '')}${single ? TYPE[t.t] : ''}</span><span class="r v">${eur(paid)}</span>
-    <span class="s">${single ? '' : TYPE[t.t] + ' · '}${t.open ? 'Posició inicial' + (guessed(t) ? '' : ' del ' + date(t.d)) : date(t.d)} · ${t.paid ? `${qty(t.n)} per ${num(t.paid.tot, 2)} ${esc(t.paid.ccy)}` : `${qty(t.n)} × ${num(t.px, 4, 2)} ${esc(f.ccy)}`}</span>
-    <span class="r s ${dir(g)}">${cost ? `${sgn(g)} · ${pct(g / cost)}` : ''}</span>${t.note || t.tags?.length ? `<span class="s wide">${esc(t.note)} ${(t.tags || []).map(x => `<b class="tag">#${esc(x)}</b>`).join(' ')}</span>` : ''}</button></li>`;
+  if (view.pick && !single) return `<li><label class="check" style="margin:0;min-height:60px"><input type="checkbox" data-pk="${esc(t.id)}" ${view.pick.has(t.id) ? 'checked' : ''}><span class="item" style="padding:9px 0"><span class="n">${esc(fund(t.f).name)}</span><span class="r v">${mny(inMoney(t, cc()).fx * t.n * t.px || t.n * t.px)}</span><span class="s wide">${TYPE[t.t]} · ${date(t.d)}${(t.tags || []).map(x => ` #${esc(x)}`).join('')}</span></span></label></li>`;
+  const f = fund(t.f), m = inMoney(t, cc()), paid = m.n * m.px * (m.fx || 1) + (m.paid ? (m.t === 'sell' ? -1 : 1) * (m.fee || 0) : 0), { gain: g, cost } = dealGain(t, today(), cc());
+  return `<li><button class="item" data-tx="${esc(t.id)}"><span class="n">${single ? '' : esc(f.name) + (t.to ? ' → ' + esc(fund(t.to.f).name) : '')}${single ? typeOf(t) : ''}</span><span class="r v">${mny(paid)}</span>
+    <span class="s">${single ? '' : typeOf(t) + ' · '}${t.open ? 'Posició inicial' + (guessed(t) ? '' : ' del ' + date(t.d)) : date(t.d)} · ${t.paid ? `${qty(t.n)} per ${num(t.paid.tot, 2)} ${esc(t.paid.ccy)}` : `${qty(t.n)} × ${num(t.px, 4, 2)} ${esc(f.ccy)}`}</span>
+    <span class="r s ${dir(g)}">${cost ? `${mnyS(g)} · ${pct(g / cost)}` : ''}</span>${t.note || t.tags?.length ? `<span class="s wide">${esc(t.note)} ${(t.tags || []).map(x => `<b class="tag">#${esc(x)}</b>`).join(' ')}</span>` : ''}</button></li>`;
 }
 const plainNum = v => v ? String(+(+v).toFixed(4)).replace('.', ',') : '';
 function found(txs) {
@@ -242,20 +246,20 @@ function costForm(id) {
 const share = v => pct(v).replace('+', '');
 function split(rows, total) {
   return `<div class="stack">${rows.map(r => `<div style="flex:${r.v};background:${r.c}" title="${esc(r.n)}: ${share(r.v / total)}"></div>`).join('')}</div>
-  <ul class="list">${rows.map(r => `<li class="item" style="padding:7px 0"><span><span class="sw" style="background:${r.c}"></span>${esc(r.n)}</span><span class="r">${eur(r.v)} · ${share(r.v / total)}</span></li>`).join('')}</ul>`;
+  <ul class="list">${rows.map(r => `<li class="item" style="padding:7px 0"><span><span class="sw" style="background:${r.c}"></span>${esc(r.n)}</span><span class="r">${mny(r.v)} · ${share(r.v / total)}</span></li>`).join('')}</ul>`;
 }
 function analysis(S, open, txs) {
   if (!open.length) return taxes();
   const max = Math.max(...open.map(f => Math.abs(S.funds[f].gain)), 1), neg = open.some(f => S.funds[f].gain < 0);
-  const first = sortTx(txs)[0].d, hasOpen = txs.some(guessed), M = summary(atMarket(txs), today()), end = [today(), S.value], r = hasOpen ? null : xirr([...M.flows, end]);
+  const first = sortTx(txs)[0].d, hasOpen = txs.some(guessed), M = summary(atMarket(txs), today(), cc()), end = [today(), S.value], r = hasOpen ? null : xirr([...M.flows, end]);
   const long = addDays(first, 365) <= today();
-  const idx = versus(M.flows, indexPrices(), [today()])?.get(today()), ri = idx == null ? null : xirr([...M.flows, [today(), M.invested + idx]]);
+  const idx = versus(M.flows, indexIn(), [today()])?.get(today()), ri = idx == null ? null : xirr([...M.flows, [today(), M.invested + idx]]);
   const reg = {}; for (const f of open) { const k = fund(f).region || guessRegion(fund(f).name); reg[k] = (reg[k] || 0) + S.funds[f].value; }
   const rows = view.by === 'reg' ? REGIONS.filter(k => reg[k]).map(k => ({ n: k, v: reg[k], c: col(REGIONS.indexOf(k)) })).sort((a, b) => b.v - a.v) : open.map(f => ({ n: fund(f).name, v: S.funds[f].value, c: colorOf(f) }));
   return `<div class="row"><h2>Repartiment</h2>${seg([['fund', 'Fons'], ['reg', 'Regió']], view.by || 'fund', 'by', 'Repartiment per')}</div>${split(rows, S.value)}
   ${targets(S)}
   <h2 class="sp">Guany per fons</h2>${open.map(f => { const g = S.funds[f].gain, w = Math.abs(g) / max * (neg ? 50 : 100), l = neg ? (g < 0 ? 50 - w : 50) : 0;
-    return `<div class="bar"><span>${esc(fund(f).name)}</span><span class="${dir(g)}">${sgn(g)} · ${pct(g / S.funds[f].cost)}</span><div class="t"><div style="left:${l}%;width:${w}%;background:${g < 0 ? 'var(--f8)' : 'var(--s1)'};border-radius:${g < 0 ? '4px 0 0 4px' : '0 4px 4px 0'}"></div></div></div>`; }).join('')}
+    return `<div class="bar"><span>${esc(fund(f).name)}</span><span class="${dir(g)}">${mnyS(g)} · ${pct(g / S.funds[f].cost)}</span><div class="t"><div style="left:${l}%;width:${w}%;background:${g < 0 ? 'var(--f8)' : 'var(--s1)'};border-radius:${g < 0 ? '4px 0 0 4px' : '0 4px 4px 0'}"></div></div></div>`; }).join('')}
   <h2 class="sp">Rendibilitat anual (${term('tir')})</h2>
   ${r == null || !long ? `<p class="note">${hasOpen ? 'Es podrà calcular quan hi hagi les compres amb la data real en lloc de la posició inicial.' : 'Es calcula a partir d\'un any d\'historial.'}</p>`
     : `<p class="mid ${dir(r)}">${pct(r)}</p><p class="note">Interès anual equivalent, tenint en compte quan vas posar cada import.${ri == null ? '' : ` Amb els mateixos diners a ${esc(indexName())} hauria estat ${pct(ri)}.`}${esc(sinceNote(txs))}</p>`}
@@ -268,8 +272,8 @@ function targets(S) {
   const off = rows.filter(r => Math.abs(r.now - r.target) >= .05), worst = off.sort((a, b) => Math.abs(b.now - b.target) - Math.abs(a.now - a.target))[0];
   return `<div class="row sp"><h2>Pesos objectiu</h2><button class="btn" data-targets>Edita</button></div>
    ${worst ? `<div class="warn" style="margin:10px 0 0">${esc(fund(worst.f).name)} s'ha desviat ${num(Math.abs(worst.now - worst.target) * 100, 1)} punts del seu pes.</div>` : '<p class="note">Cap fons s\'ha desviat 5 punts o més.</p>'}
-   <label>Si ara hi aportes (€)<input id="extra" inputmode="decimal" autocomplete="off" value="${extra || ''}" placeholder="0"></label>
-   <ul class="list">${rebalance(vals, p.targets, extra).map(r => `<li class="item" style="padding:9px 0"><span class="n">${esc(fund(r.f).name)}</span><span class="r v">${Math.abs(r.diff) < 1 ? 'Bé' : `${r.diff > 0 ? (extra ? 'Compra' : 'Falten') : 'Sobren'} ${eur(Math.abs(r.diff))}`}</span><span class="s">Ara ${share(r.now)} · objectiu ${share(r.target)}</span></li>`).join('')}</ul>`;
+   <label>Si ara hi aportes (${cc() === 'EUR' ? '€' : cc()})<input id="extra" inputmode="decimal" autocomplete="off" value="${extra || ''}" placeholder="0"></label>
+   <ul class="list">${rebalance(vals, p.targets, extra).map(r => `<li class="item" style="padding:9px 0"><span class="n">${esc(fund(r.f).name)}</span><span class="r v">${Math.abs(r.diff) < 1 ? 'Bé' : `${r.diff > 0 ? (extra ? 'Compra' : 'Falten') : 'Sobren'} ${mny(Math.abs(r.diff))}`}</span><span class="s">Ara ${share(r.now)} · objectiu ${share(r.target)}</span></li>`).join('')}</ul>`;
 }
 function taxes() {
   // Hisenda aplica el FIFO per fons, encara que sigui en carteres diferents. Els plans de pensions no tributen com a guany.
@@ -302,11 +306,11 @@ on.render = render; hooks.other = () => { if (!sheet.open) render(); };
 // Des de Seguiment es mostra el que se'n tingui a totes les carteres.
 const scope = () => mine();
 function fundSheet(id) {
-  const f = fund(id), txs = scope().filter(t => t.f === id || t.to?.f === id), x = summary(scope(), today()).funds[id] || { n: 0, cost: 0, value: 0, gain: 0, realized: 0 };
+  const f = fund(id), txs = scope().filter(t => t.f === id || t.to?.f === id), x = summary(scope(), today(), cc()).funds[id] || { n: 0, cost: 0, value: 0, gain: 0, realized: 0 };
   let r = '1A'; reset();
   show(f.name, `${txs.length ? '' : `<div style="font-size:28px;font-weight:650">${prices(id).length ? `${num(prices(id).at(-1)[1], 4, 2)} ${esc(f.ccy)}` : '–'}</div>`}<div class="stats" style="margin:0 0 6px" ${txs.length ? '' : 'hidden'}>
-    <div><div class="k">Valor</div><div class="v">${eur(x.value)}</div></div><div><div class="k">Guany</div><div class="v ${dir(x.gain)}">${sgn(x.gain)} · ${pct(x.cost ? x.gain / x.cost : null)}</div></div>
-    <div><div class="k">Participacions</div><div class="v">${qty(x.n)}</div></div><div><div class="k">Preu mitjà</div><div class="v">${x.n > EPS ? eur(x.cost / x.n) : '–'}</div></div></div>
+    <div><div class="k">Valor</div><div class="v">${mny(x.value)}</div></div><div><div class="k">Guany</div><div class="v ${dir(x.gain)}">${mnyS(x.gain)} · ${pct(x.cost ? x.gain / x.cost : null)}</div></div>
+    <div><div class="k">Participacions</div><div class="v">${qty(x.n)}</div></div><div><div class="k">Preu mitjà</div><div class="v">${x.n > EPS ? mny(x.cost / x.n) : '–'}</div></div></div>
     <p class="note">${stamp(id, prices(id).at(-1)?.[0])}</p>
     <p class="note" id="fchg" aria-live="polite" style="font-size:16px"></p><div class="chart" id="fchart"></div><div id="frange" style="margin:10px 0 14px"></div>
     ${txs.length ? `<h2>Moviments</h2><ul class="list">${sortTx(txs).reverse().map(t => txRow(t, true)).join('')}</ul>` : ''}
@@ -315,13 +319,13 @@ function fundSheet(id) {
     <div class="acts"><button class="btn" id="wt">${f.watch ? 'Deixa de seguir' : 'Segueix'}</button><button class="btn p" data-addfor="${esc(id)}">Afegeix moviment</button><button class="btn" data-editfund="${esc(id)}">Edita el fons</button></div>`);
   const draw = () => {
     $('#frange').innerHTML = seg(Object.keys(RANGES).map(k => [k, k]), r, 'fr', 'Període');
-    const pts = cut(prices(id).map(([d, v]) => ({ d, v })), r);
+    const C = cc() === 'EUR' ? '' : cc(), pts = cut(prices(id).map(([d, v]) => ({ d, v: C ? v * fxAt(f.ccy, d) / fxAt(C, d) : v })), r);
     const chg = pts.length > 1 ? pts.at(-1).v / pts[0].v - 1 : null, line = colorOf(id) === 'var(--other)' ? 'var(--s1)' : colorOf(id);
     $('#fchg').innerHTML = chg == null ? '' : `<b class="${dir(chg)}">${pct(chg)}</b> des ${ofDay(pts[0].d)}`;
-    const rates = x.n > EPS ? x.cost / x.n / fxAt(f.ccy, today()) : 0;
+    const rates = x.n > EPS ? C ? x.cost / x.n : x.cost / x.n / fxAt(f.ccy, today()) : 0;
     const ds = pts.map(p => p.d), marks = txs.filter(t => t.d >= (ds[0] || '9')).map(t => at(ds.map(d => [d]), t.d)?.[0]).filter(Boolean);
     lineChart($('#fchart'), { pts, lines: [{ key: 'v', color: line, area: true }], marks, ref: rates && !db.ui.hide ? { v: rates, label: `Preu mitjà ${num(rates, 3)}` } : null,
-      axis: axisNum, label: `Valor liquidatiu de ${f.name}`, tip: p => `<b>${num(p.v, 4)} ${esc(f.ccy)}</b><br>${pct(p.v / pts[0].v - 1)}<br>${date(p.d)}` });
+      axis: axisNum, label: `Valor liquidatiu de ${f.name}`, tip: p => `<b>${num(p.v, 4)} ${esc(C || f.ccy)}</b><br>${pct(p.v / pts[0].v - 1)}<br>${date(p.d)}` });
     $$('[data-fr]').forEach(b => b.onclick = () => { r = b.dataset.fr; draw(); });
   };
   $('#al').onsubmit = e => { e.preventDefault(); for (const [k, n] of [['above', 'a'], ['below', 'b']]) { const v = parsePrice(e.target.elements[n].value, prices(id).at(-1)?.[1]); if (v > 0) f[k] = v; else delete f[k]; } save(); toast(f.above || f.below ? 'Alerta desada' : 'Sense alerta'); };
@@ -351,7 +355,8 @@ function txSheet(tx, preFund, like) {
     <label>Cartera<select name="p">${db.ports.map(p => `<option value="${esc(p.id)}" ${p.id === t.p ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
     <label><span id="lf">Fons</span><select name="f">${opts(t.f)}<option value="+">Afegeix un fons nou…</option></select></label>
     <label>Data<input type="date" name="d" value="${t.d}" max="${today()}" required></label>
-    <label id="pl">Moneda en què vas pagar<select name="pay">${PAY.map(c => `<option value="${c[0]}" ${c[0] === (t.paid?.ccy || 'EUR') ? 'selected' : ''}>${c[1]}</option>`).join('')}</select></label>
+    <label id="pl">Moneda en què vas pagar<select name="pay">${PAY.map(c => `<option value="${c[0]}" ${c[0] === (t.paid?.ccy || (!tx && !like && db.ports.find(p => p.id === t.p)?.ccy) || 'EUR') ? 'selected' : ''}>${c[1]}</option>`).join('')}</select></label>
+    <label class="check" id="sp"><input type="checkbox" name="spent" ${t.spent ? 'checked' : ''}>Els vaig fer servir per pagar una compra</label>
     <div class="two" id="pd"><label><span id="lg"></span><input class="sec" name="gross" inputmode="decimal" autocomplete="off" value="${v(t.paid?.tot)}"></label>
     <label><span id="le"></span><input class="sec" name="eur" inputmode="decimal" autocomplete="off" value="${t.paid && t.n ? v((t.n * t.px + (t.t === 'sell' ? -1 : 1) * (t.fee || 0)).toFixed(2)) : ''}"></label></div>
     <div class="two"><label><span id="ln"></span><input class="sec" name="n" inputmode="decimal" autocomplete="off" value="${v(t.n)}" required></label>
@@ -381,7 +386,8 @@ function txSheet(tx, preFund, like) {
     const f = fund(F.f.value); $$('.cc').forEach(e => e.textContent = f.ccy); $('#fxl').hidden = f.ccy === 'EUR'; $('#lc').textContent = other() ? F.pay.value + ', ja inclosa' : '€';
     const coin = isCrypto(f) && f.symbol.split('-')[0]; $('#pl').hidden = type === 'transfer' || !coin || f.ccy !== 'EUR'; $('#ln').textContent = coin ? `Quantitat (${coin})` : 'Participacions'; $('#lp').textContent = coin ? `Preu d'1 ${coin} (${f.ccy})` : 'Preu per participació';
     const O = other(), sell = type === 'sell'; $('#pd').hidden = $('#ineur').hidden = !O; $$('.ne').forEach(e => e.hidden = O); F.px.required = !O;
-    $('#lg').textContent = `${sell ? 'Has rebut' : 'Has pagat'} en total (${F.pay.value})`; $('#le').textContent = sell ? 'Que són, en euros' : 'Que eren, en euros'; $('#pl').firstChild.textContent = sell ? 'Moneda en què vas cobrar' : 'Moneda en què vas pagar';
+    $('#sp').hidden = !(sell && coin); const spent = sell && coin && F.spent.checked;
+    $('#lg').textContent = `${spent ? 'Valia' : sell ? 'Has rebut' : 'Has pagat'} en total (${F.pay.value})`; $('#le').textContent = sell && !spent ? 'Que són, en euros' : 'Que eren, en euros'; $('#pl').firstChild.textContent = spent ? 'Moneda del preu que vas pagar' : sell ? 'Moneda en què vas cobrar' : 'Moneda en què vas pagar';
     $('#to').hidden = type !== 'transfer'; $('.nt').hidden = type === 'transfer'; $('#lf').textContent = type === 'transfer' ? 'Des del fons' : 'Fons';
     // Proposa el valor liquidatiu d'aquell dia si el tenim.
     const near = (id, d) => { const p = at(cache[id]?.p || [], d); return p && Date.parse(d) - Date.parse(p[0]) < 6 * 864e5 ? p : null; };
@@ -397,7 +403,7 @@ function txSheet(tx, preFund, like) {
   $$('[data-tt]').forEach(b => b.onclick = () => { type = b.dataset.tt; sync(); });
   F.n.oninput = () => { mine.n = !!F.n.value; if (other()) derive(); else total('n'); }; F.px.oninput = () => { touchedPx = true; total('px'); }; F.tot.oninput = () => total('tot'); F.fx.oninput = () => touchedFx = true;
   for (const k of ['gross', 'eur']) F[k].oninput = () => { mine[k] = !!F[k].value; derive(); };
-  F.fee.oninput = () => { if (other()) derive(); };
+  F.spent.onchange = sync; F.fee.oninput = () => { if (other()) derive(); };
   let was = other(); F.pay.onchange = () => {
     const before = was; was = other();
     if (!was) { const o = deal(); if (o) { F.px.value = v(o.px); F.fee.value = v(o.fee || null); touchedPx = true; by = 'n'; } sync(); if (o) total('n'); return; }
@@ -420,7 +426,7 @@ function txSheet(tx, preFund, like) {
     const o = { id: t.id || uid(), p: F.p.value, f: F.f.value, d: F.d.value, t: type, n, px };
     if (O) o.paid = { ccy: F.pay.value, tot: parseEur(F.gross.value), ...(F.fee.value && { fee: parseEur(F.fee.value) }) }; if (fx !== 1) o.fx = fx; if (fee && type !== 'transfer') o.fee = fee; if (t.open && F.d.value === t.d) o.open = t.open;
     const note = F.note.value.trim(), tags = [...new Set(F.tags.value.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean))]; if (note) o.note = note; if (tags.length) o.tags = tags;
-    if (t.auto) o.auto = true; if (t.basis && !isNew && t.n === n && t.f === o.f) o.basis = t.basis;
+    if (type === 'sell' && isCrypto(fund(o.f)) && F.spent.checked) o.spent = true; if (t.auto) o.auto = true; if (t.basis && !isNew && t.n === n && t.f === o.f) o.basis = t.basis;
     if (type === 'transfer') { const tn = parseNum(F.tn.value), tpx = parsePrice(F.tpx.value, prices(F.tf.value).at(-1)?.[1]);
       if (F.tf.value === o.f) return err('Tria un fons de destinació diferent.'); if (!(tn > 0)) return err('Falten les participacions rebudes.');
       o.to = { f: F.tf.value, n: tn, px: tpx > 0 ? tpx : 0 }; }
@@ -470,10 +476,12 @@ function fundForm(id, done, title) {
 function portForm(id) {
   const p = db.ports.find(x => x.id === id), n = db.txs.filter(t => t.p === id).length;
   show(p ? 'Edita la cartera' : 'Cartera nova', `<form id="pf"><label>Nom<input name="n" value="${esc(p?.name)}" placeholder="Per exemple, Pla de pensions" required></label>
+    <label>Moneda en què la vols veure<select name="ccy">${PAY.map(c => `<option value="${c[0]}" ${c[0] === (p?.ccy || 'EUR') ? 'selected' : ''}>${c[1]}</option>`).join('')}</select></label><p class="note">A Inici i al total continua sortint en euros.</p>
     <label style="color:var(--ink);font-size:16px"><input type="checkbox" name="pen" ${p?.pension ? 'checked' : ''}>És un pla de pensions</label>
     <label class="check"><input type="checkbox" name="prev" ${p?.prev === false ? '' : 'checked'}>Les compres porten el valor del dia anterior, com a MyInvestor</label>
     <div class="acts">${p ? '<button type="button" class="btn d" id="dp">Esborra</button>' : ''}<button class="btn p">Desa</button></div></form>`);
-  $('#pf').onsubmit = e => { e.preventDefault(); const name = e.target.elements.n.value.trim(); if (!name) return; const pension = e.target.elements.pen.checked, prev = e.target.elements.prev.checked; if (p) Object.assign(p, { name, pension, prev }); else { const k = uid(); db.ports.push({ id: k, name, pension, prev }); db.ui.port = k; go('inv'); } changed(); };
+  $('#pf').onsubmit = e => { e.preventDefault(); const name = e.target.elements.n.value.trim(); if (!name) return; const pension = e.target.elements.pen.checked, prev = e.target.elements.prev.checked, ccy = e.target.elements.ccy.value; if (p) Object.assign(p, { name, pension, prev, ccy }); else { const k = uid(); db.ports.push({ id: k, name, pension, prev, ccy }); db.ui.port = k; go('inv'); } changed();
+    if (ccy !== 'EUR') loadFx(ccy, addDays(db.txs.map(t => t.d).sort()[0] || today(), -10)).then(() => { reset(); if (!sheet.open) render(); if (!hasFx(ccy)) toast('Encara no s\'ha pogut baixar el canvi: de moment es veu en euros.'); }); };
   if (p) $('#dp').onclick = e => { if (!e.target.dataset.ok) { e.target.dataset.ok = 1; e.target.textContent = n ? `Segur? S'esborraran ${n} moviments` : 'Segur? Esborra'; return; } const undo = erasing(() => { for (const k of ['txs', 'rules', 'costs', 'goals', 'pend']) db[k] = db[k].filter(x => x.p !== id); db.ports = db.ports.filter(x => x.id !== id); }); changed('Cartera esborrada', undo); };
 }
 
@@ -590,7 +598,7 @@ async function shotSheet(imgs, p) {
 }
 
 function settingsSheet() {
-  show('Configuració', `<h2>Carteres</h2><ul class="list">${db.ports.map(p => `<li><button class="item" data-editport="${esc(p.id)}"><span class="n">${esc(p.name)}</span><span class="s">Edita</span></button></li>`).join('')}</ul>
+  show('Configuració', `<h2>Carteres</h2><ul class="list">${db.ports.map(p => `<li><button class="item" data-editport="${esc(p.id)}"><span class="n">${esc(p.name)}</span><span class="s">${p.ccy && p.ccy !== 'EUR' ? `En ${esc(p.ccy)} · ` : ''}Edita el nom i la moneda</span></button></li>`).join('')}</ul>
     <h2 class="sp">Aspecte</h2><div style="margin-top:8px">${seg([['', 'Automàtic'], ['light', 'Clar'], ['dark', 'Fosc']], db.ui.theme || '', 'theme', 'Aspecte')}</div>
     <h2 class="sp">Què surt a Inici</h2><ul class="list" id="ho"></ul>
     <h2 class="sp">Bloqueig</h2><div id="lb"></div>

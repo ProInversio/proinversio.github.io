@@ -1,6 +1,6 @@
 // ProInversió: servei de preus (Cloudflare Worker, pla gratuït).
 // Llegeix valors públics de fons. Els imports i les participacions només hi arriben xifrats; els obre un moment, sense desar-los, quan un full de càlcul els demana amb el seu codi.
-import { balanceAt } from '../tools.js';
+import { balanceAt, loanAt, loanPlan, loanTable } from '../tools.js';
 const ORIGINS = /^(https:\/\/proinversio\.github\.io|http:\/\/localhost:\d+)$/;
 // Solell (l'app de consum) només hi desa i en llegeix dades xifrades; no pot fer servir els preus ni els avisos.
 // Les apps natives de Canals no envien Origin i s'identifiquen amb la capçalera X-Canals: també només la sincronització.
@@ -223,11 +223,15 @@ export async function full(url, env) {
   const code = url.searchParams.get('k') || '', o = /^[\w-]{22}$/.test(code) && env.SUBS ? await openFeed(code, env) : null;
   if (!o || o.off) return [404, 'Aquest enllaç no és correcte o ja no existeix.'];
   if (url.searchParams.get('t') === 'moviments') return [200, csv([['Data', 'Cartera', 'Operació', 'Fons', 'Cap a', 'Participacions', 'Preu', 'Moneda', 'Import (€)'], ...o.txs])];
-  if (url.searchParams.get('t') === 'comptes') {
-    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date());
+  const t = url.searchParams.get('t'), day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date()), loans = o.loans || [];
+  if (t === 'casa') return [200, String(o.home ?? 0)];
+  if (t === 'prestecs') return [200, csv([['Préstec', 'Queda (€)', 'Quota (€)', 'Interès (%)', 'Propera quota', 'Interessos propera (€)', 'Capital propera (€)', 'Última quota', 'Interessos pendents (€)'],
+    ...loans.map(l => { const left = loanAt(l, day), p = left > 0 && loanPlan(l, day), n = p && loanTable(l, day)?.find(r => !r.past && r.pay != null); return [l.name, left, left > 0 ? l.pay : 0, l.rate, n?.d ?? '', n?.i ?? 0, n?.c ?? 0, p ? p.end : '', p ? +p.interest.toFixed(2) : 0]; })])];
+  if (t === 'quadres') return [200, csv([['Préstec', 'Data', 'Concepte', 'Quota (€)', 'Interessos (€)', 'Capital (€)', 'Queda (€)', 'Pagada'],
+    ...loans.flatMap(l => (loanTable(l, day) || []).map(r => [l.name, r.d, r.extra ? 'Amortització' : r.set ? 'Saldo posat a mà' : 'Quota', r.pay ?? '', r.i ?? '', r.c, r.left, r.past ? 'Sí' : 'No']))])];
+  if (t === 'comptes') {
     return [200, csv([['Compte', 'Interès (%)', 'Saldo (€)', 'Data'], ...(o.accounts || []).map(a => [a.name, a.rate, +balanceAt(a.bal, day).toFixed(2), day])])];
   }
-  if (url.searchParams.get('t') === 'casa') return [200, String(o.home ?? 0)];
   const l = (await priced(o.funds)).sort((a, b) => b.value - a.value), r = x => +x.toFixed(2);
   return [200, csv([['Cartera', 'Tipus', 'Fons', 'ISIN', 'Participacions', 'Preu', 'Moneda', 'Data del preu', 'Cost (€)', 'Valor (€)', 'Guany (€)', 'Guany (%)'],
     ...l.map(f => [f.port, f.pension ? 'Pla de pensions' : 'Inversió', f.name, f.isin || f.symbol, f.n, f.px, f.ccy, f.d, f.cost, r(f.value), r(f.value - f.cost), f.cost > 0 ? +(f.value / f.cost - 1).toFixed(6) : ''])])];

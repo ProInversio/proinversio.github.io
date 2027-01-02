@@ -45,3 +45,13 @@ test('el valor de la casa surt a part, mogut amb l\'índex, i es pot treure', as
   cache._ipv.p.push(['2026-06-30', 120]); await feed(); assert.equal(await casa(), '240000');
   db.prefs = [{ id: 'full', code: K, home: false }]; await feed(); assert.equal(await casa(), '0'); delete cache._ipv;
 });
+
+test('els préstecs surten amb el que en queda avui, també després d\'una amortització, i es poden treure', async t => {
+  net(t); const { advance, loanAt } = await import('../tools.js'), now = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date());
+  const l = { id: 'l', name: 'Préstec', rate: 3, pay: 100, day: 9, bal: [['2026-08-09', 5000]] }; db.accounts = []; db.loans = [l]; db.prefs = [{ id: 'full', code: K }];
+  const get = async q => (await (await ask(`k=${K}&t=${q}`)).text()).split('\n').map(x => x.split(','));
+  await feed(); let r = await get('prestecs'); assert.equal(r.length, 2); assert.equal(+r[1][1], loanAt(l, now)); assert.equal(+r[1][2], 100); assert.ok(r[1][4] > now); assert.ok(Math.abs(+r[1][5] + +r[1][6] - 100) < .001);
+  const left = +r[1][1], q = await get('quadres'); assert.equal(q.at(-1)[6], '0'); assert.equal(q.at(-1)[1], r[1][7]); assert.equal(+q.filter(x => x[7] === 'Sí').at(-1)[6], left);
+  db.loans = [advance(l, now, 1000, 'soon').loan]; await feed(); r = await get('prestecs'); assert.ok(Math.abs(+r[1][1] - (left - 1000)) < .01); assert.ok((await get('quadres')).some(x => x[2] === 'Amortització'));
+  db.prefs = [{ id: 'full', code: K, loans: false }]; await feed(); assert.equal((await get('prestecs')).length, 1); db.loans = [];
+});

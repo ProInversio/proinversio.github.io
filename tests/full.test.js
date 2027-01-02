@@ -3,7 +3,7 @@ import worker, { csv } from '../worker/worker.js';
 globalThis.addEventListener ??= () => {}; globalThis.window = { addEventListener() {}, history: { state: null } }; globalThis.location = { hash: '', origin: 'https://proinversio.github.io' }; globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 const el = () => new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => '' : k === 'dataset' ? {} : el(), set: () => true, apply: () => el() });
 globalThis.document = { querySelector: el, querySelectorAll: () => [], addEventListener() {}, createElement: el };
-const { db } = await import('../store.js'), { rows, feed } = await import('../full.js'), { reset } = await import('../calc.js');
+const { db, cache } = await import('../store.js'), { rows, feed } = await import('../full.js'), { reset } = await import('../calc.js');
 const K = 'a'.repeat(22), m = new Map(), env = { SUBS: { get: async k => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); } } };
 // Xifres inventades.
 Object.assign(db, { ports: [{ id: 'p', name: 'Cartera, A' }, { id: 'q', name: 'Pla', pension: true }], prefs: [{ id: 'full', code: K }],
@@ -35,4 +35,13 @@ test('els comptes d\'estalvi surten amb els interessos fins avui, sense la casa,
   await feed(); const l = (await (await ask(`k=${K}&t=comptes`)).text()).split('\n');
   assert.equal(l.length, 2); const [n, r, v] = l[1].split(','); assert.equal(n, 'Estalvi'); assert.equal(r, '4'); assert.ok(Math.abs(v - 1040) < .3, v);
   db.prefs = [{ id: 'full', code: K, accounts: false }]; await feed(); assert.equal((await (await ask(`k=${K}&t=comptes`)).text()).split('\n').length, 1);
+});
+
+test('el valor de la casa surt a part, mogut amb l\'índex, i es pot treure', async t => {
+  net(t); cache._ipv = { p: [['2025-12-31', 100], ['2026-03-31', 110]], at: Date.now() };
+  db.accounts = [{ id: 'h', name: 'Casa', kind: 'Habitatge', bal: [['2025-11-01', 200000]] }]; db.prefs = [{ id: 'full', code: K }];
+  const casa = async () => (await ask(`k=${K}&t=casa`)).text();
+  await feed(); assert.equal(await casa(), '220000'); assert.equal((await (await ask(`k=${K}&t=comptes`)).text()).split('\n').length, 1);
+  cache._ipv.p.push(['2026-06-30', 120]); await feed(); assert.equal(await casa(), '240000');
+  db.prefs = [{ id: 'full', code: K, home: false }]; await feed(); assert.equal(await casa(), '0'); delete cache._ipv;
 });

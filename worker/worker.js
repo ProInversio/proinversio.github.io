@@ -227,6 +227,7 @@ export async function full(url, env) {
     const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date());
     return [200, csv([['Compte', 'Interès (%)', 'Saldo (€)', 'Data'], ...(o.accounts || []).map(a => [a.name, a.rate, +balanceAt(a.bal, day).toFixed(2), day])])];
   }
+  if (url.searchParams.get('t') === 'casa') return [200, String(o.home ?? 0)];
   const l = (await priced(o.funds)).sort((a, b) => b.value - a.value), r = x => +x.toFixed(2);
   return [200, csv([['Cartera', 'Tipus', 'Fons', 'ISIN', 'Participacions', 'Preu', 'Moneda', 'Data del preu', 'Cost (€)', 'Valor (€)', 'Guany (€)', 'Guany (%)'],
     ...l.map(f => [f.port, f.pension ? 'Pla de pensions' : 'Inversió', f.name, f.isin || f.symbol, f.n, f.px, f.ccy, f.d, f.cost, r(f.value), r(f.value - f.cost), f.cost > 0 ? +(f.value / f.cost - 1).toFixed(6) : ''])])];

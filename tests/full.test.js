@@ -30,3 +30,9 @@ test('el full llegeix el que envia l\'app, amb el preu d\'avui, i al magatzem no
 test('sense canvis no es torna a enviar', async t => { net(t); const n = globalThis.fetch.mock.callCount(); await feed(); assert.equal(globalThis.fetch.mock.callCount(), n); });
 test('un codi dolent no obre res', async () => { for (const q of ['', 'k=x', 'k=' + 'b'.repeat(22)]) assert.equal((await ask(q)).status, 404); assert.equal((await ask('k=' + K, { method: 'POST' })).status, 403); });
 test('les cel·les no es poden convertir en fórmules', () => assert.equal(csv([['=IMPORTDATA("x")', -3, 'a,b']]), '"IMPORTDATA(""x"")",-3,"a,b"'));
+test('els comptes d\'estalvi surten amb els interessos fins avui, sense la casa, i es poden treure', async t => {
+  net(t); db.accounts = [{ id: 'e', name: 'Estalvi', kind: 'Compte d\'estalvi', rate: 4, bal: [[new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10), 1000, .04]] }, { id: 'h', name: 'Casa', kind: 'Habitatge', bal: [['2026-01-01', 1]] }];
+  await feed(); const l = (await (await ask(`k=${K}&t=comptes`)).text()).split('\n');
+  assert.equal(l.length, 2); const [n, r, v] = l[1].split(','); assert.equal(n, 'Estalvi'); assert.equal(r, '4'); assert.ok(Math.abs(v - 1040) < .3, v);
+  db.prefs = [{ id: 'full', code: K, accounts: false }]; await feed(); assert.equal((await (await ask(`k=${K}&t=comptes`)).text()).split('\n').length, 1);
+});

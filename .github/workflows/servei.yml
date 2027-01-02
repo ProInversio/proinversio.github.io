@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [claude/project-thread-0zisjb]
-    paths: ['worker/**', 'wrangler.jsonc', '.github/workflows/servei.yml']
+    paths: ['worker/**', 'tools.js', 'core.js', 'wrangler.jsonc', '.github/workflows/servei.yml']
 permissions:
   contents: read
 concurrency: servei

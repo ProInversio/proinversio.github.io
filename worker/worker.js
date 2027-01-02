@@ -1,5 +1,6 @@
 // ProInversió: servei de preus (Cloudflare Worker, pla gratuït).
 // Llegeix valors públics de fons. Els imports i les participacions només hi arriben xifrats; els obre un moment, sense desar-los, quan un full de càlcul els demana amb el seu codi.
+import { balanceAt } from '../tools.js';
 const ORIGINS = /^(https:\/\/proinversio\.github\.io|http:\/\/localhost:\d+)$/;
 // Solell (l'app de consum) només hi desa i en llegeix dades xifrades; no pot fer servir els preus ni els avisos.
 // Les apps natives de Canals no envien Origin i s'identifiquen amb la capçalera X-Canals: també només la sincronització.
@@ -222,6 +223,10 @@ export async function full(url, env) {
   const code = url.searchParams.get('k') || '', o = /^[\w-]{22}$/.test(code) && env.SUBS ? await openFeed(code, env) : null;
   if (!o || o.off) return [404, 'Aquest enllaç no és correcte o ja no existeix.'];
   if (url.searchParams.get('t') === 'moviments') return [200, csv([['Data', 'Cartera', 'Operació', 'Fons', 'Cap a', 'Participacions', 'Preu', 'Moneda', 'Import (€)'], ...o.txs])];
+  if (url.searchParams.get('t') === 'comptes') {
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date());
+    return [200, csv([['Compte', 'Interès (%)', 'Saldo (€)', 'Data'], ...(o.accounts || []).map(a => [a.name, a.rate, +balanceAt(a.bal, day).toFixed(2), day])])];
+  }
   const l = (await priced(o.funds)).sort((a, b) => b.value - a.value), r = x => +x.toFixed(2);
   return [200, csv([['Cartera', 'Tipus', 'Fons', 'ISIN', 'Participacions', 'Preu', 'Moneda', 'Data del preu', 'Cost (€)', 'Valor (€)', 'Guany (€)', 'Guany (%)'],
     ...l.map(f => [f.port, f.pension ? 'Pla de pensions' : 'Inversió', f.name, f.isin || f.symbol, f.n, f.px, f.ccy, f.d, f.cost, r(f.value), r(f.value - f.cost), f.cost > 0 ? +(f.value / f.cost - 1).toFixed(6) : ''])])];

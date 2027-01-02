@@ -1,5 +1,5 @@
 // ProInversió: servei de preus (Cloudflare Worker, pla gratuït).
-// Només llegeix valors públics de fons. No rep ni desa imports ni participacions.
+// Llegeix valors públics de fons. Els imports i les participacions només hi arriben xifrats; els obre un moment, sense desar-los, quan un full de càlcul els demana amb el seu codi.
 const ORIGINS = /^(https:\/\/proinversio\.github\.io|http:\/\/localhost:\d+)$/;
 // Solell (l'app de consum) només hi desa i en llegeix dades xifrades; no pot fer servir els preus ni els avisos.
 // Les apps natives de Canals no envien Origin i s'identifiquen amb la capçalera X-Canals: també només la sincronització.
@@ -198,10 +198,42 @@ export async function daily(env, now = new Date()) {
   } while (cursor);
   return n;
 }
+// ---------- Full de càlcul ----------
+// El full porta el codi a l'adreça. Amb el codi s'obren les dades només mentre dura la resposta; desades, sempre estan xifrades.
+const un = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const cell = v => { v = typeof v === 'number' ? String(v) : String(v ?? '').replace(/^[=+@-]+/, ''); return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+export const csv = rows => rows.map(r => r.map(cell).join(',')).join('\n');
+async function openFeed(code, env) {
+  const sha = s => crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)), data = await env.SUBS.get('d:' + b64(await sha('proinvest-full-id:' + code))); if (!data) return null;
+  const [iv, body] = data.split('.').map(un), k = await crypto.subtle.importKey('raw', await sha('proinvest-full-key:' + code), 'AES-GCM', false, ['decrypt']);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, k, body)));
+}
+/** Cada fons amb l'últim preu publicat; si no es pot baixar, amb el que tenia l'app. */
+export async function priced(funds, now = Date.now()) {
+  const from = new Date(now - 15 * 864e5).toISOString().slice(0, 10), memo = new Map();
+  const last = path => memo.get(path) || memo.set(path, handle(new URL('https://w' + path)).then(([s, r]) => s === 200 && r.prices?.length ? { ccy: r.currency, p: r.prices.at(-1) } : null).catch(() => null)).get(path);
+  return Promise.all(funds.map(async f => {
+    const [q, fx] = await Promise.all([!f.manual && (f.symbol || f.isin) ? last(`/prices?${new URLSearchParams({ symbol: f.symbol, isin: f.isin, from })}`) : null, f.ccy === 'EUR' ? null : last(`/fx?ccy=${f.ccy}&from=${from}`)]);
+    const ok = q && q.ccy === f.ccy && q.p[0] >= f.d, px = ok ? q.p[1] : f.px, rate = f.ccy === 'EUR' ? 1 : fx?.p[1] || f.fx;
+    return { ...f, px, d: ok ? q.p[0] : f.d, value: f.n * px * rate };
+  }));
+}
+export async function full(url, env) {
+  const code = url.searchParams.get('k') || '', o = /^[\w-]{22}$/.test(code) && env.SUBS ? await openFeed(code, env) : null;
+  if (!o || o.off) return [404, 'Aquest enllaç no és correcte o ja no existeix.'];
+  if (url.searchParams.get('t') === 'moviments') return [200, csv([['Data', 'Cartera', 'Operació', 'Fons', 'Cap a', 'Participacions', 'Preu', 'Moneda', 'Import (€)'], ...o.txs])];
+  const l = (await priced(o.funds)).sort((a, b) => b.value - a.value), r = x => +x.toFixed(2);
+  return [200, csv([['Cartera', 'Tipus', 'Fons', 'ISIN', 'Participacions', 'Preu', 'Moneda', 'Data del preu', 'Cost (€)', 'Valor (€)', 'Guany (€)', 'Guany (%)'],
+    ...l.map(f => [f.port, f.pension ? 'Pla de pensions' : 'Inversió', f.name, f.isin || f.symbol, f.n, f.px, f.ccy, f.d, f.cost, r(f.value), r(f.value - f.cost), f.cost > 0 ? +(f.value / f.cost - 1).toFixed(6) : ''])])];
+}
 const PUSH_PATHS = ['/key', '/subscribe', '/unsubscribe', '/test', '/sync-get', '/sync-put'];
 export default {
   async scheduled(ev, env, ctx) { ctx.waitUntil(daily(env)); },
   async fetch(req, env) {
+    if (req.method === 'GET' && new URL(req.url).pathname === '/full') { // El demana Google, sense Origin: l'únic permís és el codi
+      const [s, b] = await full(new URL(req.url), env).catch(() => [502, 'Ara mateix no es pot llegir.']);
+      return new Response(b, { status: s, headers: { 'Content-Type': `text/${s === 200 ? 'csv' : 'plain'}; charset=utf-8`, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' } });
+    }
     const o = req.headers.get('Origin') || '', url = new URL(req.url), ok = ORIGINS.test(o) || (o === SYNC_ONLY || !o && req.headers.get('X-Canals') === '1') && SYNC_PATHS.includes(url.pathname), isPush = PUSH_PATHS.includes(url.pathname);
     const h = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin', ...(ok && o && { 'Access-Control-Allow-Origin': o }) };
     const out = (s, b) => new Response(JSON.stringify(b), { status: s, headers: h });

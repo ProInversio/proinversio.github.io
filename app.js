@@ -13,6 +13,7 @@ import { closeMonth, newMilestone, goldSheet, brokerSheet, dailyCopy, copiesShee
 import { divForm, noteForm, notesList, notesFor } from './mapa.js';
 import { variableForm, switchSheet, goodForm, workForm, reviewLoans, sweepFiles } from './pagaments.js';
 import { shareSheet, publish, loadGuest, guestBar, forbidden } from './mira.js';
+import { feed, feedSheet } from './full.js';
 import { losses } from './renda.js';
 import { repeatSheet, pickBar, pickDelete, pickEdit } from './diari.js';
 import { parseBroker } from './brokers.js';
@@ -605,6 +606,7 @@ function settingsSheet() {
     <h2 class="sp">Aportacions periòdiques</h2><div class="acts" style="margin-top:8px"><button class="btn" data-rules>${db.rules.length ? `Gestiona (${db.rules.length})` : 'Configura-les'}</button></div>
     <h2 class="sp">Sincronització</h2><div id="sy"></div>
     ${db.ports.length ? `<h2 class="sp">Comparteix una cartera</h2><p class="note">${db.share ? 'N\'hi ha una de compartida.' : 'Que la parella o la família la puguin mirar, sense poder canviar res.'}</p><div class="acts"><button class="btn" data-sharing>${db.share ? 'Canvia què es veu' : 'Comparteix'}</button></div>` : ''}
+    ${db.ports.length ? `<h2 class="sp">Full de càlcul</h2><p class="note">${db.prefs.some(x => x.id === 'full') ? 'Connectat: cada canvi s\'envia sol.' : 'Els teus fons i moviments, sempre al dia en un full de Google.'}</p><div class="acts"><button class="btn" data-feed>${db.prefs.some(x => x.id === 'full') ? 'Mostra l\'enllaç' : 'Connecta\'l'}</button></div>` : ''}
     <h2 style="margin-top:20px">Còpia de seguretat</h2><p class="note">Un fitxer amb totes les dades, per guardar-lo on vulguis.</p>
     <div class="acts"><button class="btn p" id="exp">Desa una còpia</button><button class="btn" data-restore>Carrega una còpia</button><button class="btn" data-copies>Còpies dels últims dies</button></div>
     <h2 class="sp">Avisos</h2><div id="pu"></div>
@@ -758,7 +760,7 @@ document.addEventListener('click', e => {
   else if (d.by) { view.by = d.by; render(); } else if ('targets' in d) targetSheet(); else if ('rules' in d) rulesSheet(); else if (d.rule) ruleForm(d.rule);
   else if (d.fund) fundSheet(d.fund); else if (d.tx) txSheet(db.txs.find(t => t.id === d.tx));
   else if (d.addfor) txSheet(null, d.addfor); else if (d.editfund) fundForm(d.editfund);
-  else if (b.id === 'add') addSheet(); else if ('watchnew' in d) watchNew(); else if ('addtx' in d) txSheet(); else if ('import' in d) importSheet(); else if ('backup' in d) saveCopy(); else if (d.div) divForm(d.div); else if (d.note) noteForm(d.note); else if ('notes' in d) notesList(); else if ('losses' in d) losses(); else if ('sharing' in d) shareSheet(); else if (d.good) goodForm(d.good); else if (d.work) workForm(d.work); else if (d.varloan) variableForm(d.varloan); else if ('switch' in d) switchSheet(d.switch);
+  else if (b.id === 'add') addSheet(); else if ('watchnew' in d) watchNew(); else if ('addtx' in d) txSheet(); else if ('import' in d) importSheet(); else if ('backup' in d) saveCopy(); else if (d.div) divForm(d.div); else if (d.note) noteForm(d.note); else if ('notes' in d) notesList(); else if ('losses' in d) losses(); else if ('sharing' in d) shareSheet(); else if ('feed' in d) feedSheet(); else if (d.good) goodForm(d.good); else if (d.work) workForm(d.work); else if (d.varloan) variableForm(d.varloan); else if ('switch' in d) switchSheet(d.switch);
   else if ('repeat' in d) repeatSheet({ port: realPort(), settle, go, update }); else if ('pick' in d) { view.pick = view.pick ? null : new Set(); render(); } else if ('pickall' in d) { view.pick = new Set(view.pick.size ? [] : found(mine()).map(t => t.id)); render(); } else if ('pickdel' in d) pickDelete(); else if ('pickedit' in d) pickEdit(); else if ('laterimp' in d) { db.ui.laterImp = Date.now() + 14 * 864e5; save(); render(); }
   else if ('later' in d) { db.ui.later = Date.now() + 7 * 864e5; save(); render(); } else if ('restore' in d) restoreFile();
   else if (b.id === 'settings' || 'openset' in d) settingsSheet(); else if (b.id === 'hide') { db.ui.hide = !db.ui.hide; save(); render(); }
@@ -783,7 +785,7 @@ if (matchMedia('(display-mode: standalone)').matches) $('meta[name=viewport]').c
 if (!GUEST) sweepFiles().catch(() => {});
 const mended = db.accounts.map(mendRate); if (mended.some((a, i) => a !== db.accounts[i])) { db.accounts = mended; save(); }
 on.update = update; { const saved = hooks.saved; hooks.saved = () => { saved?.(); if (!GUEST) dailyCopy(); }; } if (!GUEST) dailyCopy(); theme();
-if (GUEST) watchOnly(); else { guard(); render(); update().then(pull).then(() => publish()).catch(() => {}); joinFromLink(); openShared(); navigator.storage?.persist?.(); }
+if (GUEST) watchOnly(); else { guard(); render(); update().then(pull).then(() => Promise.allSettled([publish(), feed()])).catch(() => {}); joinFromLink(); openShared(); navigator.storage?.persist?.(); }
 if ('serviceWorker' in navigator) {
   const sw = navigator.serviceWorker, had = !!sw.controller; let fresh = false;
   const swap = () => { if (fresh && !sheet.open && !document.activeElement?.matches('input,textarea')) location.reload(); };
